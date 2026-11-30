@@ -1,0 +1,91 @@
+<?php
+namespace ChronoTask\Security;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Papéis e capabilities do ChronoTask.
+ * Administrador do WP recebe tudo (exceto o portal de cliente).
+ */
+class PermissionManager {
+
+	public const CAP_ACCESS         = 'ct_access';          // entrar em /chronotask/
+	public const CAP_VIEW_ALL       = 'ct_view_all_tasks';  // ver tarefas de todos
+	public const CAP_MANAGE_TASKS   = 'ct_manage_tasks';    // criar/editar tarefas
+	public const CAP_MANAGE_WS      = 'ct_manage_workspace';// clientes, pastas, tags
+	public const CAP_MANAGE_TEAM    = 'ct_manage_team';     // equipe e permissões
+	public const CAP_LOG_TIME       = 'ct_log_time';        // cronômetro e apontamentos
+	public const CAP_VIEW_RATES     = 'ct_view_rates';      // taxas/valores faturáveis (LGPD)
+	public const CAP_EXPORT         = 'ct_export';          // CSV/PDF
+	public const CAP_CLIENT_PORTAL  = 'ct_client_portal';   // perfil Cliente (só vê o que é público)
+
+	public const ROLE_MANAGER  = 'ct_gestor';
+	public const ROLE_MEMBER   = 'ct_colaborador';
+	public const ROLE_CLIENT   = 'ct_cliente';
+
+	/** @return array<string, array{label:string, caps:string[]}> */
+	public static function role_map(): array {
+		return array(
+			self::ROLE_MANAGER => array(
+				'label' => 'ChronoTask — Gestor',
+				'caps'  => array(
+					self::CAP_ACCESS, self::CAP_VIEW_ALL, self::CAP_MANAGE_TASKS, self::CAP_MANAGE_WS,
+					self::CAP_LOG_TIME, self::CAP_VIEW_RATES, self::CAP_EXPORT,
+				),
+			),
+			self::ROLE_MEMBER  => array(
+				'label' => 'ChronoTask — Colaborador',
+				'caps'  => array( self::CAP_ACCESS, self::CAP_MANAGE_TASKS, self::CAP_LOG_TIME ),
+			),
+			self::ROLE_CLIENT  => array(
+				'label' => 'ChronoTask — Cliente',
+				'caps'  => array( self::CAP_ACCESS, self::CAP_CLIENT_PORTAL ),
+			),
+		);
+	}
+
+	public static function admin_caps(): array {
+		return array(
+			self::CAP_ACCESS, self::CAP_VIEW_ALL, self::CAP_MANAGE_TASKS, self::CAP_MANAGE_WS,
+			self::CAP_MANAGE_TEAM, self::CAP_LOG_TIME, self::CAP_VIEW_RATES, self::CAP_EXPORT,
+		);
+	}
+
+	public static function register_roles(): void {
+		foreach ( self::role_map() as $slug => $def ) {
+			remove_role( $slug ); // recria para refletir mudanças de capabilities em updates
+			$caps = array( 'read' => true );
+			foreach ( $def['caps'] as $cap ) {
+				$caps[ $cap ] = true;
+			}
+			add_role( $slug, $def['label'], $caps );
+		}
+		$admin = get_role( 'administrator' );
+		if ( $admin ) {
+			foreach ( self::admin_caps() as $cap ) {
+				$admin->add_cap( $cap );
+			}
+		}
+	}
+
+	public static function remove_roles(): void {
+		foreach ( array_keys( self::role_map() ) as $slug ) {
+			remove_role( $slug );
+		}
+		$admin = get_role( 'administrator' );
+		if ( $admin ) {
+			foreach ( array_merge( self::admin_caps(), array( self::CAP_CLIENT_PORTAL ) ) as $cap ) {
+				$admin->remove_cap( $cap );
+			}
+		}
+	}
+
+	public static function can( string $cap, ?int $user_id = null ): bool {
+		return $user_id ? user_can( $user_id, $cap ) : current_user_can( $cap );
+	}
+
+	/** Cliente nunca enxerga tarefas internas nem taxas. */
+	public static function is_client( ?int $user_id = null ): bool {
+		return self::can( self::CAP_CLIENT_PORTAL, $user_id ) && ! self::can( self::CAP_VIEW_ALL, $user_id );
+	}
+}

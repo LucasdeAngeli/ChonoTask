@@ -1,0 +1,47 @@
+<?php
+namespace ChronoTask\Core;
+
+defined( 'ABSPATH' ) || exit;
+
+class Helper {
+
+	/** 3725 => "01:02:05" (contador mono-timer) */
+	public static function format_clock( int $seconds ): string {
+		$seconds = max( 0, $seconds );
+		return sprintf( '%02d:%02d:%02d', intdiv( $seconds, 3600 ), intdiv( $seconds % 3600, 60 ), $seconds % 60 );
+	}
+
+	/** 5400 => "1h 30m" */
+	public static function format_hours( int $seconds ): string {
+		$seconds = max( 0, $seconds );
+		$h       = intdiv( $seconds, 3600 );
+		$m       = intdiv( $seconds % 3600, 60 );
+		return $h > 0 ? sprintf( '%dh %02dm', $h, $m ) : sprintf( '%dm', $m );
+	}
+
+	/** Código de tarefa: ("AQ", 1082) => "#AQ-1082" */
+	public static function task_code( string $client_code, int $sequence ): string {
+		$prefix = strtoupper( preg_replace( '/[^A-Za-z0-9]/', '', $client_code ) ?? '' );
+		return sprintf( '#%s-%d', '' !== $prefix ? $prefix : 'CT', $sequence );
+	}
+
+	/** Hash do IP (LGPD: nunca gravamos o IP em claro). */
+	public static function ip_hash(): string {
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? (string) $_SERVER['REMOTE_ADDR'] : ''; // phpcs:ignore WordPress.Security
+		return hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) );
+	}
+
+	public static function hex_color( $value, string $default = '#4648d4' ): string {
+		$value = sanitize_hex_color( is_string( $value ) ? $value : '' );
+		return $value ?: $default;
+	}
+
+	public static function asset_url( string $relative ): string {
+		return CHRONOTASK_URL . 'assets/' . ltrim( $relative, '/' );
+	}
+
+	public static function asset_version( string $relative ): string {
+		$file = CHRONOTASK_DIR . 'assets/' . ltrim( $relative, '/' );
+		return is_readable( $file ) ? (string) filemtime( $file ) : CHRONOTASK_VERSION;
+	}
+}

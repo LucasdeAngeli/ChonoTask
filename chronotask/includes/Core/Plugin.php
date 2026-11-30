@@ -3,11 +3,13 @@ namespace ChronoTask\Core;
 
 use ChronoTask\Database\Schema;
 use ChronoTask\Api\TasksController;
+use ChronoTask\Api\DashboardController;
 use ChronoTask\Api\SettingsController;
 use ChronoTask\Api\TimeLogsController;
 use ChronoTask\Api\WorkspaceController;
 use ChronoTask\Database\TimeLogRepository;
 use ChronoTask\Security\AuthGuard;
+use ChronoTask\Security\PermissionManager;
 use ChronoTask\Security\SecureStorage;
 
 defined( 'ABSPATH' ) || exit;
@@ -40,13 +42,16 @@ final class Plugin {
 	}
 
 	public function register_rest(): void {
-		foreach ( array( new WorkspaceController(), new TasksController(), new TimeLogsController(), new SettingsController() ) as $controller ) {
+		foreach ( array( new WorkspaceController(), new TasksController(), new TimeLogsController(), new SettingsController(), new DashboardController() ) as $controller ) {
 			$controller->register_routes();
 		}
 	}
 
 	/** Reexecuta dbDelta quando o plugin é atualizado por FTP/Git (sem reativar). */
 	public function maybe_upgrade(): void {
+		if ( get_option( PermissionManager::OPT_ROLES_VERSION ) !== PermissionManager::ROLES_VERSION ) {
+			PermissionManager::register_roles();
+		}
 		if ( Schema::needs_migration() ) {
 			Schema::migrate();
 			flush_rewrite_rules( false );

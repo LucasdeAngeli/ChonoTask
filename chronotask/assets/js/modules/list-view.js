@@ -1,11 +1,22 @@
 import { h, icon, clear, debounce, toast } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { state, on, emit } from '../core/store.js';
-import { STATUS, STATUS_ORDER, PRIORITY, dueStatus, formatSeconds, formatMinutes, initials } from '../core/format.js';
+import { STATUS, STATUS_ORDER, PRIORITY, dueStatus, formatSeconds, formatMinutes, dateOnly, todayStr, addDays } from '../core/format.js';
 import { openTaskDrawer } from './task-drawer.js';
 import { trackButton, isRunning } from './timer.js';
 
+/** Faixas de prazo: Atrasadas / A Fazer Hoje (vence hoje ou já está em andamento) / Próximas (7 dias) / Futuras & Backlog. */
+export function dueBucket(t) {
+  const today = todayStr(), d = dateOnly(t.due_date);
+  if (d && d < today) return 'overdue';
+  if (d === today || t.status === 'in_progress') return 'today';
+  if (d && d <= addDays(today, 7)) return 'week';
+  return 'later';
+}
+
 const GROUPS = {
+  due: { keys: ['overdue', 'today', 'week', 'later'], label: (k) => ({ overdue: 'Atrasadas', today: 'A Fazer Hoje', week: 'Próximas (Esta Semana)', later: 'Futuras & Backlog' })[k], of: dueBucket,
+    dot: { overdue: 'bg-error', today: 'bg-primary', week: 'bg-tertiary', later: 'bg-outline-variant' } },
   status: { keys: STATUS_ORDER, label: (k) => STATUS[k].label, of: (t) => t.status },
   priority: { keys: ['urgent', 'high', 'medium', 'low', 'none'], label: (k) => PRIORITY[k].label, of: (t) => t.priority },
 };
@@ -20,17 +31,18 @@ export function avatarStack(ids, max = 3) {
 
 /**
  * @param {HTMLElement} root
- * @param {{pastaId?:number, assignee?:string}} scope  pastaId => visão da pasta; assignee:'me' => Minhas Tarefas
+ * @param {{pastaId?:number, assignee?:string, groupBy?:'status'|'priority'|'due', hideDone?:boolean, quickToday?:boolean}} scope
+ *   pastaId => visão da pasta; assignee:'me' => Minhas Tarefas; groupBy/hideDone/quickToday => stream do Dashboard
  */
 export function mountListView(root, scope) {
-  const ui = { tasks: [], group: 'status', q: '', selected: new Set(), collapsed: new Set(), loading: true };
+  const ui = { tasks: [], group: scope.groupBy || 'status', q: '', selected: new Set(), collapsed: new Set(scope.groupBy === 'due' ? ['later'] : []), loading: true };
   const canWrite = state.config.user.caps.manage;
 
   const list = h('div', { class: 'space-y-3' });
   const dock = h('div');
   const search = h('input', { type: 'search', class: 'ct-input max-w-xs', placeholder: 'Buscar nesta lista…', 'aria-label': 'Buscar tarefas', oninput: debounce((e) => { ui.q = e.target.value.trim(); load(); }, 250) });
   const groupSel = h('select', { class: 'ct-input w-auto', 'aria-label': 'Agrupar por', onchange: (e) => { ui.group = e.target.value; render(); } },
-    h('option', { value: 'status' }, 'Agrupar: Status'), h('option', { value: 'priority' }, 'Agrupar: Prioridade'));
+    [['status', 'Status'], ['priority', 'Prioridade'], ['due', 'Prazo']].map(([v, l]) => h('option', { value: v, selected: v === ui.group }, `Agrupar: ${l}`)));
   root.append(
     h('div', { class: 'mb-4 flex flex-wrap items-center gap-2' }, search, groupSel),
     h('div', { class: 'hidden grid-cols-[minmax(0,1fr)_150px_110px_130px_110px_90px] gap-3 px-4 text-xs font-semibold uppercase tracking-wide text-on-surface-variant lg:grid' },
@@ -41,7 +53,7 @@ export function mountListView(root, scope) {
   async function load() {
     try {
       const { items } = await api.get('tarefas', { pasta_id: scope.pastaId, assignee: scope.assignee, q: ui.q });
-      ui.tasks = items; ui.loading = false;
+      ui.tasks = items.filter((t) => (!scope.hideDone || t.status !== 'done') && (!scope.filter || scope.filter(t))); ui.loading = false;
       ui.selected = new Set([...ui.selected].filter((id) => items.some((t) => t.id === id)));
       render();
     } catch (e) { toast(e.message, 'error'); }
@@ -56,7 +68,7 @@ export function mountListView(root, scope) {
     }
     for (const key of g.keys) {
       const items = ui.tasks.filter((t) => g.of(t) === key);
-      if (!items.length && !(scope.pastaId && ui.group === 'status')) continue;
+      if (!items.length && !(scope.pastaId && ui.group === 'status') && !(scope.quickToday && key === 'today')) continue;
       list.append(groupBlock(key, items));
     }
     renderDock();
@@ -66,7 +78,7 @@ export function mountListView(root, scope) {
     const g = GROUPS[ui.group];
     const open = !ui.collapsed.has(key);
     const est = items.reduce((a, t) => a + t.estimated_minutes, 0), logged = items.reduce((a, t) => a + t.logged_seconds, 0);
-    const meta = ui.group === 'status' ? STATUS[key] : null;
+    const meta = ui.group === 'status' ? STATUS[key] : g.dot ? { dot: g.dot[key] } : null;
     return h('section', { class: 'overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm' },
       h('button', { class: 'flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-surface-container-low', 'aria-expanded': String(open),
         onclick: () => { open ? ui.collapsed.add(key) : ui.collapsed.delete(key); render(); } },
@@ -76,7 +88,8 @@ export function mountListView(root, scope) {
         h('span', { class: 'ct-chip bg-surface-container-high text-on-surface-variant' }, items.length),
         h('span', { class: 'ml-auto text-xs text-on-surface-variant mono-timer' }, `${formatSeconds(logged)} / ${formatMinutes(est)}`)),
       open && h('div', { class: 'divide-y divide-outline-variant/40' }, items.map(row),
-        canWrite && scope.pastaId && ui.group === 'status' && quickAdd(key)),
+        canWrite && scope.pastaId && ui.group === 'status' && quickAdd(key),
+        canWrite && scope.quickToday && ui.group === 'due' && key === 'today' && quickAddToday()),
     );
   }
 
@@ -91,6 +104,24 @@ export function mountListView(root, scope) {
       } catch (err) { toast(err.message, 'error'); input.disabled = false; }
     });
     return h('div', { class: 'p-3' }, input);
+  }
+
+  /** Dashboard: adicionar tarefa para hoje, atribuída a mim (a pasta escolhida fica lembrada). */
+  function quickAddToday() {
+    const pastas = state.boot.tree.flatMap((c) => c.pastas.map((p) => ({ id: p.id, label: `${c.name} / ${p.name}` })));
+    if (!pastas.length) return h('p', { class: 'p-3 text-xs text-on-surface-variant' }, 'Crie uma pasta para adicionar tarefas.');
+    const last = Number(localStorage.getItem('ct-last-pasta'));
+    const sel = h('select', { class: 'ct-input w-auto max-w-[14rem]', 'aria-label': 'Pasta da nova tarefa' }, pastas.map((p) => h('option', { value: p.id, selected: p.id === last }, p.label)));
+    const input = h('input', { class: 'ct-input', placeholder: '+ Adicionar nova tarefa para hoje (Enter)', maxlength: 255, 'aria-label': 'Nova tarefa para hoje' });
+    input.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter' || !input.value.trim()) return;
+      input.disabled = true;
+      try {
+        localStorage.setItem('ct-last-pasta', sel.value);
+        emit('task', { type: 'created', task: await api.post('tarefas', { title: input.value.trim(), pasta_id: Number(sel.value), due_date: todayStr(), assignees: [state.config.user.id] }) });
+      } catch (err) { toast(err.message, 'error'); input.disabled = false; }
+    });
+    return h('div', { class: 'flex gap-2 p-3' }, input, sel);
   }
 
   function row(t) {

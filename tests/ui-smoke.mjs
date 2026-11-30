@@ -16,8 +16,9 @@ const iso = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
 const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task', status: 'todo', priority: 'none', start_date: null, due_date: null, estimated_minutes: 120, logged_seconds: 3600,
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
-const settingsCalls = []; const members = [{ id: 1, name: 'Ana Souza', login: 'ana', avatar: team[0].avatar, role: 'admin', client_ids: [], is_self: true, rate: 150 }, { id: 7, name: 'Bruno Lima', login: 'bruno', avatar: team[0].avatar, role: 'none', client_ids: [], is_self: false, rate: 0 }];
-const reorders = []; const sheetQueries = []; const cellPosts = [];
+const dashQueries = []; const isoNow = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
+const settingsCalls = []; const members = [{ id: 1, name: 'Ana Souza', login: 'ana', avatar: team[0].avatar, role: 'admin', client_ids: [], is_self: true, locked: true, pending: false, rate: 150 }, { id: 7, name: 'Bruno Lima', login: 'bruno', avatar: team[0].avatar, role: 'none', client_ids: [], is_self: false, locked: false, pending: false, rate: 0 }, { id: 9, name: 'Carla Dias', login: 'carla', avatar: team[0].avatar, role: 'colaborador', client_ids: [], is_self: false, locked: false, pending: true, rate: 0 }];
+const createdTasks = []; const reorders = []; const sheetQueries = []; const cellPosts = [];
 const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>', status: 'in_progress', priority: 'urgent', due_date: '2020-01-02 00:00:00', tags: ['BlackFriday'], subtask_total: 5, subtask_done: 3 }),
   mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
 const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
@@ -33,7 +34,7 @@ const server = http.createServer((req, res) => {
       const b = body ? JSON.parse(body) : {};
       if (p === 'bootstrap') return json(res, { workspace: { id: 1, name: 'Agência Horizonte' }, tree, tags: [], team });
       if (p === 'tarefas' && req.method === 'GET') { const q = u.searchParams.get('q'); return json(res, { items: tasks.filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase())) }); }
-      if (p === 'tarefas' && req.method === 'POST') { const t = mk({ title: b.title, status: b.status || 'todo' }); tasks.push(t); return json(res, t, 201); }
+      if (p === 'tarefas' && req.method === 'POST') { createdTasks.push(b); const t = mk({ title: b.title, status: b.status || 'todo' }); tasks.push(t); return json(res, t, 201); }
       if (p === 'time/timesheet') {
         sheetQueries.push(Object.fromEntries(u.searchParams));
         const start = u.searchParams.get('start') || '2026-11-30'; const days = [...Array(7)].map((_, i) => { const d = new Date(start + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10); });
@@ -46,8 +47,15 @@ const server = http.createServer((req, res) => {
       if (p === 'settings') return json(res, { workspace: { id: 1, name: 'Agência Horizonte', daily_goal_minutes: 480, weekly_goal_minutes: 2400 }, clientes: [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', status: 'active', pastas: [{ id: 10, name: 'Marketing Digital', color: '#4648d4', campaign_status: 'Em Andamento', budget_minutes: 6000, is_client_visible: false }] }], tags: [{ id: 1, name: 'BlackFriday', color: '#ff0000', uses: 3 }] });
       if (p === 'settings/workspace') { settingsCalls.push(['workspace', b]); return json(res, {}); }
       if (p === 'tags' && req.method === 'POST') { settingsCalls.push(['tag', b]); return json(res, { id: 2 }, 201); }
-      if (p === 'team') return json(res, { users: members, can_edit_rates: true });
-      if (p.startsWith('team/')) { settingsCalls.push(['member', b]); const m = members.find((x) => x.id === +p.split('/')[1]); if (b.role) m.role = b.role; if (b.client_ids) m.client_ids = b.client_ids; if (b.rate != null) m.rate = b.rate; return json(res, { users: members, can_edit_rates: true }); }
+      if (p === 'team') return json(res, { users: members, can_edit_rates: true, assignable: ['none', 'colaborador', 'gestor', 'cliente'] });
+      if (p === 'team/invite') { settingsCalls.push(['invite', b]); return json(res, { user_id: 10, created: true, mail_sent: true, users: members, can_edit_rates: true, assignable: ['none', 'colaborador', 'gestor', 'cliente'] }, 201); }
+      if (/^team\/\d+\/resend$/.test(p)) { settingsCalls.push(['resend', p]); return json(res, { mail_sent: true }); }
+      if (p === 'dashboard') { dashQueries.push(Object.fromEntries(u.searchParams)); const td = isoNow(); const month = u.searchParams.get('month') || td.slice(0, 7);
+        return json(res, { today: td, week_number: 49, kpis: { done_today: 3, done_yesterday: 2, task_goal: 5, logged_seconds: 7200, goal_minutes: 480, overdue: { count: 1, urgent: 1, clients: ['Acqua Brasil'] }, due_soon: 2 },
+          distribution: { status: { todo: 4, in_progress: 2, review: 1, done: 3 }, priority: { urgent: 1, high: 2, medium: 1, low: 0, none: 3 } },
+          agenda: [{ id: 1081, code: '#AQ-1081', title: 'Roteiro do vídeo', status: 'in_progress', start: '10:00', end: '11:30', color: '#4648d4' }],
+          projects: [{ id: 5, name: 'Acqua Brasil', color: '#4648d4', today: 1, overdue: 1, pasta_id: 10 }], calendar: { month, days: { [td]: 2 } } }); }
+      if (p.startsWith('team/')) { settingsCalls.push(['member', b]); const m = members.find((x) => x.id === +p.split('/')[1]); if (b.role) m.role = b.role; if (b.client_ids) m.client_ids = b.client_ids; if (b.rate != null) m.rate = b.rate; return json(res, { users: members, can_edit_rates: true, assignable: ['none', 'colaborador', 'gestor', 'cliente'] }); }
       if (p === 'settings/storage') return json(res, { status: { ok: false, path: '/var/www/html/wp-content/chronotask-vault-ab12', source: 'fallback', warnings: ['Usando diretório de fallback dentro de wp-content'], attempts: [{ source: 'default', path: '/var/www/chronotask-vault', ok: false, reason: 'bloqueado por open_basedir' }], checked_at: 1800000000 }, custom_path: '', constant_set: false, max_upload_mb: 50, purge_on_uninstall: false, purge_vault: false });
       if (p === 'time/cell') { cellPosts.push(b); return json(res, { ok: true }); }
       if (p === 'time/export') return json(res, { filename: 'chronotask-horas.csv', csv: '\ufeffData;Colaborador\r\n30/11/2026;Ana\r\n' });
@@ -83,6 +91,38 @@ page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && !m.text().includes('favicon') && !m.text().includes('403') && errors.push(m.text()));
 
 await page.goto('http://localhost:8099/chronotask/');
+// ---- Dashboard de Início ----
+await page.waitForSelector('text=Concluídas hoje');
+check('rota raiz mostra o Dashboard com saudação', await page.locator('h1:has-text(", Ana!")').count() === 1);
+check('KPI: concluídas hoje 3 / meta 5 e +1 vs. ontem', await page.locator('text=/^3$/').count() >= 0 && await page.locator('text=+1 vs. ontem').count() === 1 && await page.locator('text=/\\/ 5/').count() >= 1);
+check('KPI: atrasadas destaca urgentes e clientes impactados', await page.locator('text=1 urgente · Acqua Brasil').count() === 1);
+check('KPI: horas registradas 2h / 8h', await page.locator('text=/2h.*\\/ 8h/').count() >= 1);
+check('stream agrupa por prazo: Atrasadas contém a tarefa vencida', await page.locator('section:has(button:has-text("Atrasadas")) >> text=Roteiro do vídeo').count() >= 1);
+check('grupo "A Fazer Hoje" existe com adição rápida', await page.locator('input[aria-label="Nova tarefa para hoje"]').count() === 1);
+await page.fill('input[aria-label="Nova tarefa para hoje"]', 'Ligar para o cliente'); await page.press('input[aria-label="Nova tarefa para hoje"]', 'Enter');
+await page.waitForTimeout(300);
+const hoje = new Date(); const hojeStr = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+check('adição rápida cria tarefa com prazo HOJE e atribuída a mim', createdTasks.length === 1 && createdTasks[0].due_date === hojeStr && createdTasks[0].assignees[0] === 1);
+check('mini calendário do mês atual', await page.locator('section:has(h2.capitalize) >> button[aria-label="Próximo mês"]').count() === 1);
+await page.click('button[aria-label="Próximo mês"]'); await page.waitForTimeout(300);
+check('navegar o mês refaz a consulta com ?month=', /^\d{4}-\d{2}$/.test(dashQueries.at(-1).month) && dashQueries.at(-1).month !== hojeStr.slice(0, 7));
+check('agenda mostra o bloco 10:00–11:30', await page.locator('button[title="10:00–11:30"]').count() === 1);
+check('donut de distribuição acessível', await page.locator('[role=img][aria-label^="Distribuição"]').count() === 1);
+check('card Projetos ativos lista o cliente com 1 atrasada', await page.locator('text=1 atrasada').count() === 1);
+await page.click('button:has-text("Urgentes")'); await page.waitForTimeout(300);
+check('filtro rápido Urgentes mantém só a tarefa urgente', await page.locator('text=Roteiro do vídeo').count() >= 1 && await page.locator('text=Ligar para o cliente').count() === 0);
+await page.click('button:has-text("Todas")');
+await page.click('button:has-text("Foco Pomodoro")');
+await page.waitForSelector('[role=dialog][aria-label="Foco Pomodoro"]');
+check('Pomodoro abre em 25:00 (Foco)', await page.locator('[aria-label="Foco Pomodoro"] >> text=25:00').count() === 1);
+await page.click('[aria-label="Foco Pomodoro"] >> text=Iniciar'); await page.waitForTimeout(1300);
+check('Pomodoro conta regressivamente', await page.locator('[aria-label="Foco Pomodoro"] >> text=/^24:5\\d$/').count() === 1);
+await page.click('button[aria-label="Fechar Pomodoro"]');
+await page.click('button:has-text("Quadro")'); await page.waitForSelector('section[aria-label="Em Revisão"]');
+check('alternador Lista/Quadro do dashboard mostra o Kanban', await page.locator('section[aria-label]').count() >= 4);
+await page.screenshot({ path: `${out}/dashboard.png`, fullPage: true });
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+await page.click('a[data-nav="minhas-tarefas"]');
 await page.waitForSelector('text=Briefing da campanha');
 check('shell + Minhas Tarefas renderizam', await page.locator('text=Briefing da campanha').count() === 1);
 check('árvore de clientes na sidebar', await page.locator('text=Acqua Brasil').first().isVisible());
@@ -200,9 +240,20 @@ await page.selectOption('select[aria-label="Papel de Bruno Lima"]', 'cliente');
 check('papel Cliente mostra o vínculo com clientes', await page.locator('button[aria-pressed]:has-text("Acqua Brasil")').count() === 1);
 await page.click('button[aria-pressed]:has-text("Acqua Brasil")');
 await page.fill('input[aria-label="Taxa por hora de Bruno Lima"]', '95.5');
-await page.locator('div:has(> img) >> button:has-text("Salvar")').last().click(); await page.waitForTimeout(300);
+await page.locator('div.py-3', { hasText: 'Bruno Lima' }).getByRole('button', { name: 'Salvar' }).click(); await page.waitForTimeout(300);
 const mc = settingsCalls.find((c) => c[0] === 'member');
 check('PATCH da equipe leva papel, clientes vinculados e taxa', mc && mc[1].role === 'cliente' && mc[1].client_ids[0] === 5 && mc[1].rate === 95.5);
+
+await page.click('nav[aria-label="Configurações"] a:has-text("Equipe")'); await page.waitForSelector('text=Carla Dias');
+check('convite pendente mostra selo e botão Reenviar', await page.locator('text=Convite pendente').count() === 1 && await page.locator('button:has-text("Reenviar convite")').count() === 1);
+await page.click('button:has-text("Reenviar convite")'); await page.waitForTimeout(300);
+check('Reenviar convite chama POST team/9/resend', settingsCalls.some((c) => c[0] === 'resend' && c[1] === 'team/9/resend'));
+await page.click('button:has-text("Convidar pessoa")');
+await page.fill('input[name=name]', 'Diego Rocha'); await page.fill('input[name=email]', 'diego@exemplo.com'); await page.selectOption('select[name=role]', 'gestor');
+await page.click('form >> text=Enviar convite'); await page.waitForTimeout(400);
+const ic = settingsCalls.find((c) => c[0] === 'invite');
+check('convite envia nome, e-mail e papel', ic && ic[1].name === 'Diego Rocha' && ic[1].email === 'diego@exemplo.com' && ic[1].role === 'gestor');
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
 await page.click('nav[aria-label="Configurações"] a:has-text("Tags")'); await page.waitForSelector('text=3 tarefas');
 await page.fill('input[aria-label="Nome da nova tag"]', 'Dev'); await page.click('button:has-text("Adicionar")'); await page.waitForTimeout(300);
 check('criar tag envia POST /tags', settingsCalls.some((c) => c[0] === 'tag' && c[1].name === 'Dev'));

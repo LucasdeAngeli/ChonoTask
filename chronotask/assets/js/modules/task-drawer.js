@@ -90,6 +90,8 @@ export async function openTaskDrawer(id) {
         field('Início', h('input', { type: 'date', class: 'ct-input', value: dateOnly(task.start_date), disabled: ro, onchange: (e) => set('start_date', e.target.value || null) })),
         field(`Término ${due && task.status !== 'done' ? `· ${due.text}` : ''}`, h('input', { type: 'date', class: `ct-input ${due?.tone?.includes('error') ? 'border-error' : ''}`, value: dateOnly(task.due_date), disabled: ro, onchange: (e) => set('due_date', e.target.value || null) })),
         field('Estimativa (minutos)', h('input', { type: 'number', min: 0, step: 15, class: 'ct-input', value: task.estimated_minutes, disabled: ro, onchange: (e) => set('estimated_minutes', Number(e.target.value) || 0) })),
+        field('Timebox · início (agenda do dia)', h('input', { type: 'time', class: 'ct-input', value: task.timebox_start || '', disabled: ro, onchange: (e) => set('timebox_start', e.target.value || null) })),
+        field('Timebox · fim', h('input', { type: 'time', class: 'ct-input', value: task.timebox_end || '', disabled: ro, onchange: (e) => set('timebox_end', e.target.value || null) })),
         field('Tags (separadas por vírgula)', h('input', { class: 'ct-input', value: task.tags.map((t) => `#${t}`).join(', '), disabled: ro, placeholder: '#BlackFriday, #Dev',
           onchange: (e) => set('tags', e.target.value.split(',').map((s) => s.trim().replace(/^#/, '')).filter(Boolean)) }))),
 

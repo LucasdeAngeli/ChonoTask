@@ -141,6 +141,8 @@ class TaskRepository extends BaseRepository {
 					'start_date'       => $r['start_date'],
 					'due_date'         => $r['due_date'],
 					'estimated_minutes' => (int) $r['estimated_minutes'],
+					'timebox_start'    => $r['timebox_start'] ? substr( $r['timebox_start'], 0, 5 ) : null,
+					'timebox_end'      => $r['timebox_end'] ? substr( $r['timebox_end'], 0, 5 ) : null,
 					'logged_seconds'   => $logged[ $id ] ?? 0,
 					'progress'         => (int) $r['progress_percent'],
 					'is_client_visible' => (bool) $r['is_client_visible'],
@@ -248,7 +250,7 @@ class TaskRepository extends BaseRepository {
 	private const EDITABLE = array(
 		'title' => '%s', 'description' => '%s', 'guidelines' => '%s', 'status' => '%s', 'priority' => '%s',
 		'start_date' => '%s', 'due_date' => '%s', 'estimated_minutes' => '%d', 'is_client_visible' => '%d',
-		'is_archived' => '%d', 'pasta_id' => '%d', 'position' => '%d',
+		'is_archived' => '%d', 'pasta_id' => '%d', 'position' => '%d', 'timebox_start' => '%s', 'timebox_end' => '%s',
 	);
 
 	/**

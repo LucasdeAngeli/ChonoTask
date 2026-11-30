@@ -133,6 +133,20 @@ class TasksController extends RestController {
 		if ( isset( $out['start_date'], $out['due_date'] ) && $out['due_date'] < $out['start_date'] ) {
 			return $this->fail( 'ct_invalid_range', 'O término não pode ser anterior ao início.', 422 );
 		}
+		foreach ( array( 'timebox_start', 'timebox_end' ) as $f ) {
+			if ( array_key_exists( $f, $b ) ) {
+				if ( in_array( $b[ $f ], array( null, '' ), true ) ) {
+					$out[ $f ] = null;
+				} elseif ( is_string( $b[ $f ] ) && preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $b[ $f ] ) ) {
+					$out[ $f ] = $b[ $f ] . ':00';
+				} else {
+					return $this->fail( 'ct_invalid_' . $f, 'Horário inválido (use HH:MM).', 422 );
+				}
+			}
+		}
+		if ( ! empty( $out['timebox_start'] ) && ! empty( $out['timebox_end'] ) && $out['timebox_end'] <= $out['timebox_start'] ) {
+			return $this->fail( 'ct_invalid_range', 'O fim do bloco deve ser depois do início.', 422 );
+		}
 		if ( array_key_exists( 'estimated_minutes', $b ) ) {
 			$out['estimated_minutes'] = min( 100000, max( 0, (int) $b['estimated_minutes'] ) );
 		}

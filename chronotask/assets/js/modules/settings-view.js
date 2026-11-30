@@ -1,4 +1,4 @@
-import { h, icon, clear, toast } from '../core/dom.js';
+import { h, icon, clear, toast, formModal } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { state, setBoot } from '../core/store.js';
 import { formatDateTime } from '../core/format.js';
@@ -46,12 +46,13 @@ export function mountSettings(root, tab) {
     const name = input({ value: ws.name, maxlength: 150 });
     const daily = input({ type: 'number', step: '0.5', min: '0.5', max: '24', value: ws.daily_goal_minutes / 60 });
     const weekly = input({ type: 'number', step: '0.5', min: '1', max: '168', value: ws.weekly_goal_minutes / 60 });
+    const taskGoal = input({ type: 'number', step: '1', min: '1', max: '100', value: ws.daily_task_goal });
     const save = h('button', { class: 'ct-btn-primary', onclick: () => saving(save, async () => {
-      await api.patch('settings/workspace', { name: name.value, daily_goal_minutes: Math.round(daily.value * 60), weekly_goal_minutes: Math.round(weekly.value * 60) });
+      await api.patch('settings/workspace', { name: name.value, daily_goal_minutes: Math.round(daily.value * 60), weekly_goal_minutes: Math.round(weekly.value * 60), daily_task_goal: Number(taskGoal.value) });
       await refreshBoot();
     }) }, icon('save', '!text-base'), 'Salvar');
-    content.append(card('Workspace', h('div', { class: 'grid max-w-2xl gap-4 sm:grid-cols-3' }, field('Nome', name), field('Meta diária (horas)', daily), field('Meta semanal (horas)', weekly)),
-      h('p', { class: 'mt-2 text-xs text-on-surface-variant' }, 'As metas alimentam os KPIs e o gráfico do Timesheet.'), h('div', { class: 'mt-4' }, save)));
+    content.append(card('Workspace', h('div', { class: 'grid max-w-3xl gap-4 sm:grid-cols-2 lg:grid-cols-4' }, field('Nome', name), field('Meta diária (horas)', daily), field('Meta semanal (horas)', weekly), field('Meta de tarefas concluídas por dia', taskGoal)),
+      h('p', { class: 'mt-2 text-xs text-on-surface-variant' }, 'As metas alimentam os KPIs do Dashboard e o gráfico do Timesheet.'), h('div', { class: 'mt-4' }, save)));
   }
 
   /* --------------------------- Clientes e Pastas --------------------------- */
@@ -106,23 +107,43 @@ export function mountSettings(root, tab) {
   /* -------------------------------- Equipe -------------------------------- */
   const ROLES = [['none', 'Sem acesso'], ['colaborador', 'Colaborador'], ['gestor', 'Gestor'], ['cliente', 'Cliente']];
   async function equipe() {
-    const [{ users, can_edit_rates }, { clientes: cls }] = await Promise.all([api.get('team'), api.get('settings').catch(() => ({ clientes: [] }))]);
+    const [team, { clientes: cls }] = await Promise.all([api.get('team'), api.get('settings').catch(() => ({ clientes: [] }))]);
+    const { users, can_edit_rates, assignable } = team;
     const q = input({ type: 'search', placeholder: 'Buscar usuário…', 'aria-label': 'Buscar usuário', class: 'ct-input max-w-xs' });
     const list = h('div', { class: 'divide-y divide-outline-variant/40' });
-    const draw = () => { clear(list); users.filter((u) => !q.value || (u.name + u.login).toLowerCase().includes(q.value.toLowerCase())).forEach((u) => list.append(memberRow(u, cls, can_edit_rates))); };
+    const draw = () => { clear(list); users.filter((u) => !q.value || (u.name + u.login).toLowerCase().includes(q.value.toLowerCase())).forEach((u) => list.append(memberRow(u, cls, can_edit_rates, assignable))); };
     q.addEventListener('input', draw); draw();
+    const invite = h('button', { class: 'ct-btn-primary', onclick: () => inviteModal(assignable) }, icon('add', '!text-base'), 'Convidar pessoa');
     content.append(card('Equipe e permissões',
       h('p', { class: 'mb-3 text-xs text-on-surface-variant' }, 'Gestor vê tudo e gerencia o workspace; Colaborador cria tarefas e registra horas; Cliente só vê itens marcados como "Visível ao cliente" dos clientes vinculados. Administradores do WordPress têm acesso total.'),
-      h('div', { class: 'mb-3' }, q), list));
+      h('div', { class: 'mb-3 flex flex-wrap items-center justify-between gap-2' }, q, invite), list));
   }
 
-  function memberRow(u, cls, canRates) {
+  function inviteModal(assignable) {
+    const labels = { colaborador: 'Colaborador', gestor: 'Gestor', cliente: 'Cliente' };
+    formModal({
+      title: 'Convidar pessoa', submitLabel: 'Enviar convite',
+      fields: [
+        { name: 'name', label: 'Nome', required: true, maxlength: 100 },
+        { name: 'email', label: 'E-mail', type: 'email', required: true, maxlength: 100 },
+        { name: 'role', label: 'Papel', type: 'select', value: 'colaborador', options: assignable.filter((r) => r !== 'none').map((r) => ({ value: r, label: labels[r] })) },
+      ],
+      onSubmit: async (v) => {
+        const res = await api.post('team/invite', v);
+        toast(res.mail_sent ? 'Convite enviado por e-mail' : 'Usuário criado, mas o e-mail não pôde ser enviado. Use "Reenviar convite".', res.mail_sent ? 'info' : 'error');
+        clear(content); await equipe();
+      },
+    });
+  }
+
+
+  function memberRow(u, cls, canRates, assignable) {
     let role = u.role; let clientIds = [...u.client_ids];
     const row = h('div', { class: 'flex flex-wrap items-center gap-3 py-3' });
     const render = () => {
       clear(row);
-      const sel = h('select', { class: 'ct-input w-40', 'aria-label': `Papel de ${u.name}`, disabled: u.is_self || u.role === 'admin', onchange: (e) => { role = e.target.value; render(); } },
-        ROLES.map(([v, l]) => h('option', { value: v, selected: v === role }, l)));
+      const sel = h('select', { class: 'ct-input w-40', 'aria-label': `Papel de ${u.name}`, disabled: u.is_self || u.locked, onchange: (e) => { role = e.target.value; render(); } },
+        ROLES.filter(([v]) => assignable.includes(v)).map(([v, l]) => h('option', { value: v, selected: v === role }, l)));
       const rate = canRates && input({ type: 'number', min: '0', step: '0.01', value: u.rate || '', placeholder: '0,00', class: 'ct-input w-28', 'aria-label': `Taxa por hora de ${u.name}` });
       const save = h('button', { class: 'ct-btn-primary', onclick: () => saving(save, async () => {
         const body = {};
@@ -136,13 +157,15 @@ export function mountSettings(root, tab) {
       }) }, icon('save', '!text-base'), 'Salvar');
       row.append(h('img', { src: u.avatar, alt: '', class: 'h-8 w-8 rounded-full bg-surface-container-high' }),
         h('div', { class: 'min-w-[10rem] flex-1' }, h('div', { class: 'text-sm font-medium' }, u.name, u.is_self && h('span', { class: 'ml-2 text-xs text-on-surface-variant' }, '(você)')), h('div', { class: 'text-xs text-on-surface-variant' }, `@${u.login}`)),
-        u.role === 'admin' ? h('span', { class: 'ct-chip bg-primary/10 text-primary' }, 'Administrador (acesso total)') : sel,
+        u.role === 'admin' ? h('span', { class: 'ct-chip bg-primary/10 text-primary' }, 'Administrador (acesso total)') : u.locked ? h('span', { class: 'ct-chip bg-surface-container-high text-on-surface-variant' }, `${ROLES.find((r) => r[0] === u.role)?.[1] || u.role} · somente administrador altera`) : sel,
+        u.pending && h('span', { class: 'ct-chip bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' }, 'Convite pendente'),
+        u.pending && !u.locked && h('button', { class: 'ct-btn-ghost border border-outline-variant', onclick: (e) => saving(e.currentTarget, async () => { const r = await api.post(`team/${u.id}/resend`); if (!r.mail_sent) throw new Error('Não foi possível enviar o e-mail.'); }, 'Convite reenviado') }, icon('mail', '!text-base'), 'Reenviar convite'),
         rate && field('R$/hora', rate),
         role === 'cliente' && h('div', { class: 'flex w-full flex-wrap gap-2 pl-11' }, h('span', { class: 'self-center text-xs text-on-surface-variant' }, 'Pode ver:'),
           cls.length ? cls.map((c) => { const on = clientIds.includes(c.id);
             return h('button', { class: `ct-chip border ${on ? 'border-primary bg-primary/10 text-primary' : 'border-outline-variant text-on-surface-variant'}`, 'aria-pressed': String(on), onclick: () => { clientIds = on ? clientIds.filter((x) => x !== c.id) : [...clientIds, c.id]; render(); } }, c.name); })
             : h('span', { class: 'text-xs text-on-surface-variant' }, 'Nenhum cliente cadastrado.')),
-        (u.role !== 'admin' || rate) && save);
+        ((u.role !== 'admin' && !u.locked) || (rate && !u.locked) || (u.role === 'admin' && rate)) && save);
     };
     render();
     return row;

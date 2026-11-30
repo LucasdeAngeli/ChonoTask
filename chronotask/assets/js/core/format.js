@@ -16,6 +16,10 @@ export const PRIORITY = {
 
 const DAY = 86400000;
 export const dateOnly = (s) => (s ? s.slice(0, 10) : '');
+const pad2 = (n) => String(n).padStart(2, '0');
+export const isoLocal = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+export const todayStr = () => isoLocal(new Date());
+export const addDays = (str, n) => { const [y, m, d] = str.split('-').map(Number); return isoLocal(new Date(y, m - 1, d + n)); };
 const toDate = (s) => { const [y, m, d] = dateOnly(s).split('-').map(Number); return new Date(y, m - 1, d); };
 const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
 

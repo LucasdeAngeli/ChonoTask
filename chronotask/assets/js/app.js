@@ -5,6 +5,7 @@ import { mountListView } from './modules/list-view.js';
 import { mountKanbanView } from './modules/kanban-view.js';
 import { mountTimesheet } from './modules/timesheet-view.js';
 import { mountSettings } from './modules/settings-view.js';
+import { mountDashboard } from './modules/dashboard-view.js';
 import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
 import { mountHeaderTimer, syncTimer } from './modules/timer.js';
@@ -42,7 +43,16 @@ function route() {
     setCrumb(found.cliente.name, found.pasta.name);
     main.append(pageHeader(found.pasta.name, `${found.cliente.name} · ${found.pasta.status || ''}`, found.pasta.id, base, mode, true));
     view = mount(main.appendChild(h('div')), { pastaId: found.pasta.id });
-  } else if (path === '' || base === 'minhas-tarefas') {
+  } else if (path === '') {
+    if (config.user.caps.client) { // perfil Cliente não tem dashboard: vai para a primeira pasta liberada
+      const f = state.boot.tree[0]?.pastas[0];
+      if (f) return navigate(`pasta/${f.id}`, true);
+      main.append(h('p', { class: 'p-6 text-on-surface-variant' }, 'Nenhum projeto liberado para você ainda.'));
+      return;
+    }
+    setCrumb('Início', 'Dashboard');
+    view = mountDashboard(main);
+  } else if (base === 'minhas-tarefas') {
     setCrumb('Início', 'Minhas Tarefas');
     main.append(pageHeader('Minhas Tarefas', `Olá, ${config.user.name.split(' ')[0]}! Tudo o que está atribuído a você.`, undefined, 'minhas-tarefas', mode, false));
     view = mount(main.appendChild(h('div')), { assignee: 'me' });
@@ -64,7 +74,7 @@ function route() {
 }
 
 function highlightNav() {
-  const path = (routePath() || 'minhas-tarefas').replace(/\/(kanban|horas)$/, '').replace(/^(configuracoes)\/\w+$/, '$1');
+  const path = (routePath() === '' ? 'inicio' : routePath()).replace(/\/(kanban|horas)$/, '').replace(/^(configuracoes)\/\w+$/, '$1');
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('bg-primary/10', a.dataset.nav === path));
 }
 
@@ -148,7 +158,7 @@ function renderTree() {
   if (!state.boot.tree.length) sidebarTree.append(h('p', { class: 'px-2 text-xs text-on-surface-variant' }, 'Nenhum cliente ainda.'));
 }
 
-const navItem = (path, ic, label) => h('a', { href: config.basePath + path, 'data-nav': path, class: 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium hover:bg-surface-container-high',
+const navItem = (path, ic, label, key = path) => h('a', { href: config.basePath + path, 'data-nav': key, class: 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium hover:bg-surface-container-high',
   onclick: (e) => { e.preventDefault(); navigate(path); closeMobileNav(); } }, icon(ic), label);
 
 let sidebar;
@@ -169,7 +179,7 @@ function buildShell() {
     h('div', { class: 'flex items-center gap-2 px-4 py-4' }, h('div', { class: 'flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-on-primary' }, icon('timer')),
       h('div', { class: 'min-w-0' }, h('div', { class: 'font-headline font-extrabold leading-tight' }, 'ChronoTask'), h('div', { class: 'truncate text-xs text-on-surface-variant' }, state.boot.workspace.name))),
     h('nav', { class: 'space-y-0.5 px-3', 'aria-label': 'Principal' },
-      navItem('minhas-tarefas', 'task_alt', 'Minhas Tarefas'), navItem('tempo', 'schedule', 'Rastreamento de Tempo'), navItem('calendario', 'calendar_month', 'Calendário'), navItem('relatorios', 'bar_chart', 'Relatórios')),
+      !config.user.caps.client && [navItem('', 'home', 'Início', 'inicio'), navItem('minhas-tarefas', 'task_alt', 'Minhas Tarefas'), navItem('tempo', 'schedule', 'Rastreamento de Tempo'), navItem('calendario', 'calendar_month', 'Calendário'), navItem('relatorios', 'bar_chart', 'Relatórios')]),
     h('div', { class: 'mt-4 flex items-center justify-between px-5 text-xs font-semibold uppercase tracking-wide text-on-surface-variant' }, 'Clientes',
       config.user.caps.workspace && h('button', { class: 'ct-btn-ghost !p-1', 'aria-label': 'Novo cliente', onclick: newCliente }, icon('add', '!text-base'))),
     h('div', { class: 'flex-1 overflow-y-auto px-3 py-2' }, sidebarTree),

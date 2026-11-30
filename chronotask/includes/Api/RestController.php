@@ -34,14 +34,14 @@ abstract class RestController {
 		return new \WP_Error( $code, $message, array( 'status' => $status ) );
 	}
 
-	/** Limite simples por usuário/minuto para escritas (transient). */
-	protected function throttle( string $bucket, int $limit = 120 ): ?\WP_Error {
+	/** Limite simples por usuário/janela (padrão: por minuto) para escritas (transient). */
+	protected function throttle( string $bucket, int $limit = 120, int $window = MINUTE_IN_SECONDS ): ?\WP_Error {
 		$key   = 'ct_rl_' . md5( $bucket . '|' . get_current_user_id() );
 		$count = (int) get_transient( $key );
 		if ( $count >= $limit ) {
 			return $this->fail( 'ct_rate_limited', 'Muitas requisições. Aguarde um instante.', 429 );
 		}
-		set_transient( $key, $count + 1, MINUTE_IN_SECONDS );
+		set_transient( $key, $count + 1, $window );
 		return null;
 	}
 

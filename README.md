@@ -14,6 +14,8 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 - [x] **Timesheet** (`/tempo` e aba *Horas* da pasta): navegador semanal (W49), filtros cliente/colaborador/tipo, KPIs vs meta, gráfico de barras vs meta diária, **grade editável** (aceita `1:30`, `1,5`, `2h30`, `45m`), adicionar horas, exportar **CSV** (anti-injeção de fórmula) e **PDF** (impressão)
 - [x] **Configurações** (`/configuracoes`): metas do workspace, clientes/pastas (sigla, cor, orçamento, visibilidade, arquivar), tags, **Equipe** (papéis, vínculo de usuários Cliente a clientes, **taxa por hora**) e **Armazenamento** (diagnóstico do vault, caminho, limite, flags de desinstalação)
 - [x] Taxas: guardadas como *snapshot* em cada apontamento; o valor só sai do servidor para quem tem `ct_view_rates` (KPI "Valor faturável" no Timesheet)
+- [x] **Dashboard de Início** (`/`): KPIs do dia (concluídas vs meta, horas vs meta com ritmo, atrasadas, prazos em 48h), stream por prazo (Atrasadas / A Fazer Hoje / Esta Semana / Backlog) com adição rápida, filtros rápidos, Lista/Quadro, mini calendário, agenda com *timebox* e marcador "Agora", donut de carga, projetos ativos e **Foco Pomodoro**
+- [x] **Convite por e-mail** com gestão por perfil: Administrador gerencia todos os papéis; **Gestor** convida/gerencia apenas Colaboradores e Clientes (cap `ct_manage_members`) e só vê quem já é do ChronoTask; link de definição de senha (nunca a senha), reenvio de convites pendentes, limite de 20 convites/hora
 - [ ] Próximas etapas: Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
@@ -23,12 +25,12 @@ Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chrono
 Em **Nginx** o `.htaccess` não vale: bloqueie o fallback com `location ~ /chronotask-vault- { deny all; }`.
 
 ## API REST (`/wp-json/chronotask/v1`)
-`GET bootstrap` · `POST clientes|pastas` · `GET settings` · `PATCH settings/workspace|storage` · `PATCH clientes|pastas/{id}` · `POST|PATCH|DELETE tags` · `GET team` · `PATCH team/{id}` ·
+`GET bootstrap` · `POST clientes|pastas` · `GET dashboard` · `POST team/invite` · `POST team/{id}/resend` · `GET settings` · `PATCH settings/workspace|storage` · `PATCH clientes|pastas/{id}` · `POST|PATCH|DELETE tags` · `GET team` · `PATCH team/{id}` ·
 `GET|POST tarefas` · `GET|PATCH|DELETE tarefas/{id}` · `POST tarefas/bulk` ·
 `POST tarefas/reorder` · `GET time/active|timesheet|export` · `POST time/start|stop|manual|cell` · `DELETE time/{id}` ·
 `POST tarefas/{id}/subtarefas|comentarios|dependencias` · `PATCH|DELETE subtarefas/{id}` · `POST me/theme`.
 Autenticação por cookie + `X-WP-Nonce`; permissões por capability (`ct_access`, `ct_manage_tasks`, `ct_manage_workspace`).
-Perfil **Cliente** só vê tarefas `is_client_visible=1` dos clientes listados no user meta `chronotask_client_ids`.
+Papéis: **Administrador** (WP, acesso total) · **Gestor** · **Colaborador** · **Cliente**. Perfil **Cliente** só vê tarefas `is_client_visible=1` dos clientes listados no user meta `chronotask_client_ids`.
 
 ## Login
 Usa o `wp-login.php`; o `AuthGuard` bloqueia 10 min após 3 falhas e 60 min na reincidência (até 30 min após o desbloqueio).

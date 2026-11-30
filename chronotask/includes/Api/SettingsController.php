@@ -4,6 +4,7 @@ namespace ChronoTask\Api;
 use ChronoTask\Core\Helper;
 use ChronoTask\Database\AuditRepository;
 use ChronoTask\Database\WorkspaceRepository;
+use ChronoTask\Security\InviteService;
 use ChronoTask\Security\PermissionManager;
 use ChronoTask\Security\SecureStorage;
 
@@ -22,7 +23,12 @@ class SettingsController extends RestController {
 
 	public function register_routes(): void {
 		$manage = $this->can( PermissionManager::CAP_MANAGE_WS );
-		$team   = $this->can( PermissionManager::CAP_MANAGE_TEAM );
+		$team   = static function () {
+			if ( ! is_user_logged_in() ) {
+				return new \WP_Error( 'ct_unauthenticated', 'Autenticação necessária.', array( 'status' => 401 ) );
+			}
+			return ( PermissionManager::can( PermissionManager::CAP_MANAGE_TEAM ) || PermissionManager::can( PermissionManager::CAP_MANAGE_MEMBERS ) ) ?: new \WP_Error( 'ct_forbidden', 'Sem permissão.', array( 'status' => 403 ) );
+		};
 		$admin  = static fn() => current_user_can( 'manage_options' ) ?: new \WP_Error( 'ct_forbidden', 'Somente administradores.', array( 'status' => 403 ) );
 		$id     = array( 'id' => array( 'validate_callback' => static fn( $v ) => ctype_digit( (string) $v ) ) );
 
@@ -36,6 +42,8 @@ class SettingsController extends RestController {
 			array( 'methods' => 'DELETE', 'callback' => array( $this, 'delete_tag' ), 'permission_callback' => $manage, 'args' => $id ),
 		) );
 		register_rest_route( self::NS, '/team', array( 'methods' => 'GET', 'callback' => array( $this, 'team' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/team/invite', array( 'methods' => 'POST', 'callback' => array( $this, 'invite' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/team/(?P<id>\d+)/resend', array( 'methods' => 'POST', 'callback' => array( $this, 'resend' ), 'permission_callback' => $team, 'args' => $id ) );
 		register_rest_route( self::NS, '/team/(?P<id>\d+)', array( 'methods' => 'PATCH', 'callback' => array( $this, 'update_member' ), 'permission_callback' => $team, 'args' => $id ) );
 		register_rest_route( self::NS, '/settings/storage', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'storage' ), 'permission_callback' => $admin ),
@@ -50,7 +58,7 @@ class SettingsController extends RestController {
 	public function index(): \WP_REST_Response {
 		$ws = $this->ws->default_workspace();
 		return $this->ok( array(
-			'workspace' => array( 'id' => (int) $ws['id'], 'name' => $ws['name'], 'daily_goal_minutes' => (int) $ws['daily_goal_minutes'], 'weekly_goal_minutes' => (int) $ws['weekly_goal_minutes'] ),
+			'workspace' => array( 'id' => (int) $ws['id'], 'name' => $ws['name'], 'daily_goal_minutes' => (int) $ws['daily_goal_minutes'], 'weekly_goal_minutes' => (int) $ws['weekly_goal_minutes'], 'daily_task_goal' => (int) get_option( DashboardController::OPT_TASK_GOAL, 5 ) ),
 			'clientes'  => $this->ws->admin_tree( (int) $ws['id'] ),
 			'tags'      => $this->ws->tags_with_usage( (int) $ws['id'] ),
 		) );
@@ -76,6 +84,13 @@ class SettingsController extends RestController {
 				}
 				$d[ $f ] = $v;
 			}
+		}
+		if ( isset( $b['daily_task_goal'] ) ) {
+			$g = (int) $b['daily_task_goal'];
+			if ( $g < 1 || $g > 100 ) {
+				return $this->fail( 'ct_invalid', 'Meta de tarefas por dia: de 1 a 100.', 422 );
+			}
+			update_option( DashboardController::OPT_TASK_GOAL, $g, false );
 		}
 		if ( $d ) {
 			$this->ws->update_workspace( $this->ws_id(), $d );
@@ -202,10 +217,17 @@ class SettingsController extends RestController {
 	/* -------------------------------- Equipe -------------------------------- */
 
 	public function team(): \WP_REST_Response {
+		$me        = $this->user_id();
+		$is_admin  = PermissionManager::can( PermissionManager::CAP_MANAGE_TEAM );
 		$see_rates = PermissionManager::can( PermissionManager::CAP_VIEW_RATES );
 		$out       = array();
 		foreach ( get_users( array( 'number' => 500, 'orderby' => 'display_name' ) ) as $u ) {
-			$role  = PermissionManager::role_of( $u );
+			$role    = PermissionManager::role_of( $u );
+			$invited = (bool) get_user_meta( $u->ID, InviteService::META_INVITED_AT, true );
+			// Gestor só enxerga quem já faz parte do ChronoTask (não lista todos os usuários do WordPress).
+			if ( ! $is_admin && 'none' === $role && ! $invited ) {
+				continue;
+			}
 			$ids   = get_user_meta( $u->ID, WorkspaceRepository::META_CLIENT_IDS, true );
 			$out[] = array(
 				'id'         => (int) $u->ID,
@@ -214,11 +236,43 @@ class SettingsController extends RestController {
 				'avatar'     => get_avatar_url( $u->ID, array( 'size' => 48 ) ),
 				'role'       => $role,
 				'client_ids' => is_array( $ids ) ? array_map( 'intval', $ids ) : array(),
-				'is_self'    => (int) $u->ID === $this->user_id(),
+				'is_self'    => (int) $u->ID === $me,
+				'pending'    => $invited && ! get_user_meta( $u->ID, InviteService::META_LAST_LOGIN, true ), // convite ainda não aceito
+				'locked'     => 'admin' === $role || ! PermissionManager::can_assign( $me, $role, $role ), // sem poder de edição sobre este usuário
 				'rate'       => $see_rates ? (float) Helper::user_rate( $u->ID ) : null, // nunca enviado sem ct_view_rates
 			);
 		}
-		return $this->ok( array( 'users' => $out, 'can_edit_rates' => $see_rates ) );
+		return $this->ok( array(
+			'users'          => $out,
+			'can_edit_rates' => $see_rates,
+			'assignable'     => $is_admin ? array( 'none', 'colaborador', 'gestor', 'cliente' ) : array( 'none', 'colaborador', 'cliente' ),
+		) );
+	}
+
+	public function invite( \WP_REST_Request $req ): \WP_REST_Response|\WP_Error {
+		// Limite por hora: impede usar o convite como relé de e-mail.
+		if ( $err = $this->throttle( 'invite', 20, HOUR_IN_SECONDS ) ) {
+			return $err;
+		}
+		$b   = $this->body( $req );
+		$res = InviteService::invite( (string) ( $b['name'] ?? '' ), (string) ( $b['email'] ?? '' ), (string) ( $b['role'] ?? '' ), (array) ( $b['client_ids'] ?? array() ), $this->user_id() );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		// O e-mail da pessoa não vai para o log (LGPD): só o ID e o papel.
+		$this->audit->log( $this->ws_id(), null, $this->user_id(), 'user_invited', array( 'user' => $res['user_id'], 'role' => $b['role'], 'created' => $res['created'] ) );
+		return $this->ok( array( 'user_id' => $res['user_id'], 'created' => $res['created'], 'mail_sent' => $res['mail_sent'] ) + (array) $this->team()->get_data(), 201 );
+	}
+
+	public function resend( \WP_REST_Request $req ): \WP_REST_Response|\WP_Error {
+		if ( $err = $this->throttle( 'invite', 20, HOUR_IN_SECONDS ) ) {
+			return $err;
+		}
+		$sent = InviteService::resend( (int) $req['id'], $this->user_id() );
+		if ( is_wp_error( $sent ) ) {
+			return $sent;
+		}
+		return $this->ok( array( 'mail_sent' => $sent ) );
 	}
 
 	public function update_member( \WP_REST_Request $req ): \WP_REST_Response|\WP_Error {
@@ -230,6 +284,10 @@ class SettingsController extends RestController {
 		$b    = $this->body( $req );
 		if ( ! $user ) {
 			return $this->fail( 'ct_not_found', 'Usuário não encontrado.', 404 );
+		}
+		$cur = PermissionManager::role_of( $user );
+		if ( ! PermissionManager::can_assign( $this->user_id(), $cur, $cur ) && ! ( 'admin' === $cur && PermissionManager::can( PermissionManager::CAP_MANAGE_TEAM ) ) ) {
+			return $this->fail( 'ct_forbidden_role', 'Você não tem permissão sobre este usuário.', 403 );
 		}
 		$changes = array();
 

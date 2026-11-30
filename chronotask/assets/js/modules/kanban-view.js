@@ -12,7 +12,7 @@ const STRIPE = { urgent: 'bg-error', high: 'bg-orange-500', medium: 'bg-yellow-4
 export function mountKanbanView(root, scope) {
   const canWrite = state.config.user.caps.manage;
   const ui = { tasks: [], q: '', loading: true, dragId: null };
-  const board = h('div', { class: 'grid gap-4 md:grid-cols-2 xl:grid-cols-4' });
+  const board = h('div', { class: `grid gap-4 md:grid-cols-2 ${scope.compact ? '' : 'xl:grid-cols-4'}` }); // compact: área estreita (dashboard)
   root.append(board);
 
   async function load() {

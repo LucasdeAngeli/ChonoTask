@@ -29,7 +29,7 @@ class AuthGuard {
 	public function register(): void {
 		add_filter( 'authenticate', array( $this, 'block_if_locked' ), 1, 2 );
 		add_action( 'wp_login_failed', array( $this, 'record_failure' ), 10, 1 );
-		add_action( 'wp_login', array( $this, 'record_success' ), 10, 1 );
+		add_action( 'wp_login', array( $this, 'record_success' ), 10, 2 );
 		add_action( 'chronotask_daily_cleanup', array( $this, 'cleanup' ) );
 	}
 
@@ -99,8 +99,11 @@ class AuthGuard {
 		}
 	}
 
-	public function record_success( $username ): void {
+	public function record_success( $username, $user = null ): void {
 		global $wpdb;
+		if ( $user instanceof \WP_User ) {
+			update_user_meta( $user->ID, InviteService::META_LAST_LOGIN, time() ); // marca convite como aceito
+		}
 		if ( is_string( $username ) && '' !== $username ) {
 			$wpdb->delete( Schema::table( 'login_attempts' ), array( 'identifier_hash' => $this->ident( $username ), 'ip_hash' => Helper::ip_hash() ), array( '%s', '%s' ) );
 		}

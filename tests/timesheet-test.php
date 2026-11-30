@@ -4,6 +4,7 @@ namespace {
 	define( 'ABSPATH', __DIR__ . '/' ); define( 'ARRAY_A', 'ARRAY_A' ); define( 'DAY_IN_SECONDS', 86400 );
 	function wp_timezone() { return new DateTimeZone( 'America/Sao_Paulo' ); } // UTC-3
 	function wp_salt( $s = '' ) { return 's'; }
+	function get_user_meta( $u, $k, $single ) { return '120.5'; }
 	class wpdb {
 		public $prefix = 'wp_'; public $sessions = array(); public $ops = array(); public $insert_id = 0;
 		function prepare( $q, ...$a ) { return array( $q, $a ); }
@@ -13,7 +14,7 @@ namespace {
 		function delete( $t, $w, $f = null ) { $this->ops[] = array( 'delete', $w['id'] ); return 1; }
 	}
 	$GLOBALS['wpdb'] = new wpdb();
-	foreach ( array( 'Database/Schema', 'Database/BaseRepository', 'Database/TimeLogRepository' ) as $f ) { require __DIR__ . "/../chronotask/includes/$f.php"; }
+	foreach ( array( 'Core/Helper', 'Database/Schema', 'Database/BaseRepository', 'Database/TimeLogRepository' ) as $f ) { require __DIR__ . "/../chronotask/includes/$f.php"; }
 	$fail = 0; $check = function ( $l, $c ) use ( &$fail ) { echo ( $c ? '  OK   ' : '  FAIL ' ) . $l . "\n"; if ( ! $c ) { $fail++; } };
 
 	use ChronoTask\Database\TimeLogRepository as R;
@@ -42,6 +43,9 @@ namespace {
 
 	$db->ops = array(); $repo->set_day_total( 1, 9, 5, '2026-11-30', 150, true );
 	$check( 'mesmo valor: nenhuma operação', 0 === count( $db->ops ) );
+
+	$db->ops = array(); $repo->set_day_total( 1, 9, 5, '2026-11-30', 300, true );
+	$check( 'taxa do usuário é gravada como snapshot no apontamento (120.50)', '120.50' === $db->ops[0][1]['hourly_rate'] );
 
 	// --- CSV: injeção de fórmula e escape ---
 	require __DIR__ . '/../chronotask/includes/Security/PermissionManager.php';

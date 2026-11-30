@@ -3,12 +3,14 @@ namespace ChronoTask\Database;
 
 defined( 'ABSPATH' ) || exit;
 
+use ChronoTask\Core\Helper;
+
 /**
  * Sessões de tempo. Regras:
  *  - no máximo UMA sessão ativa (ended_at IS NULL) por usuário; iniciar outra encerra a anterior;
  *  - horários em UTC (gmdate); o cliente converte para o fuso local;
  *  - uma sessão não conta mais que MAX_SESSION_SECONDS (cronômetro esquecido ligado);
- *  - hourly_rate fica 0 até existir a tela de taxas (dado sensível/LGPD).
+ *  - hourly_rate é um snapshot da taxa do usuário no momento do registro (dado sensível: só sai para ct_view_rates).
  */
 class TimeLogRepository extends BaseRepository {
 
@@ -55,8 +57,9 @@ class TimeLogRepository extends BaseRepository {
 				'user_id'      => $user_id,
 				'started_at'   => $this->now(),
 				'is_billable'  => (int) $billable,
+				'hourly_rate'  => Helper::user_rate( $user_id ), // snapshot: mudar a taxa depois não altera o histórico
 			),
-			array( '%d', '%d', '%d', '%s', '%d' )
+			array( '%d', '%d', '%d', '%s', '%d', '%s' )
 		);
 		return array( 'started' => $this->find( (int) $this->db()->insert_id ), 'stopped' => $stopped );
 	}
@@ -93,8 +96,9 @@ class TimeLogRepository extends BaseRepository {
 				'ended_at'         => gmdate( 'Y-m-d H:i:s', $start + $seconds ),
 				'duration_seconds' => $seconds,
 				'is_billable'      => (int) $billable,
+				'hourly_rate'      => Helper::user_rate( $user_id ),
 			),
-			array( '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%d' )
+			array( '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%s' )
 		);
 		return (int) $this->db()->insert_id;
 	}
@@ -154,7 +158,7 @@ class TimeLogRepository extends BaseRepository {
 			$args[]  = $f['billable'];
 		}
 		return $this->rows(
-			'SELECT l.id, l.user_id, l.tarefa_id, l.description, l.started_at, l.ended_at, l.duration_seconds, l.is_billable,
+			'SELECT l.id, l.user_id, l.tarefa_id, l.description, l.started_at, l.ended_at, l.duration_seconds, l.is_billable, l.hourly_rate,
 				t.code, t.title, t.cliente_id, t.pasta_id, c.name AS cliente_name, c.color_hex AS cliente_color, p.name AS pasta_name
 			 FROM ' . $this->t( 'time_logs' ) . ' l
 			 JOIN ' . $this->t( 'tarefas' ) . ' t ON t.id = l.tarefa_id

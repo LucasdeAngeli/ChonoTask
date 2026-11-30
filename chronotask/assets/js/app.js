@@ -4,6 +4,7 @@ import { state, setBoot, on, emit } from './core/store.js';
 import { mountListView } from './modules/list-view.js';
 import { mountKanbanView } from './modules/kanban-view.js';
 import { mountTimesheet } from './modules/timesheet-view.js';
+import { mountSettings } from './modules/settings-view.js';
 import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
 import { mountHeaderTimer, syncTimer } from './modules/timer.js';
@@ -49,7 +50,11 @@ function route() {
     setCrumb('Início', 'Rastreamento de Tempo');
     main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Rastreamento de Tempo'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Timesheet semanal, metas e horas faturáveis.')));
     view = mountTimesheet(main.appendChild(h('div')), {});
-  } else if (['calendario', 'relatorios', 'configuracoes', 'ajuda'].includes(path)) {
+  } else if (/^configuracoes(\/\w+)?$/.test(path)) {
+    setCrumb('ChronoTask', 'Configurações');
+    main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Configurações'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Workspace, clientes, equipe e armazenamento.')));
+    view = mountSettings(main.appendChild(h('div')), path.split('/')[1]);
+  } else if (['calendario', 'relatorios', 'ajuda'].includes(path)) {
     setCrumb('ChronoTask', path);
     main.append(h('div', { class: 'rounded-2xl bg-surface-container-lowest p-10 text-center text-on-surface-variant' }, icon('construction', '!text-4xl'), h('p', { class: 'mt-2' }, 'Este módulo será entregue nas próximas etapas.')));
   } else notFound();
@@ -59,7 +64,7 @@ function route() {
 }
 
 function highlightNav() {
-  const path = (routePath() || 'minhas-tarefas').replace(/\/(kanban|horas)$/, '');
+  const path = (routePath() || 'minhas-tarefas').replace(/\/(kanban|horas)$/, '').replace(/^(configuracoes)\/\w+$/, '$1');
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('bg-primary/10', a.dataset.nav === path));
 }
 
@@ -169,7 +174,7 @@ function buildShell() {
       config.user.caps.workspace && h('button', { class: 'ct-btn-ghost !p-1', 'aria-label': 'Novo cliente', onclick: newCliente }, icon('add', '!text-base'))),
     h('div', { class: 'flex-1 overflow-y-auto px-3 py-2' }, sidebarTree),
     h('div', { class: 'space-y-0.5 border-t border-outline-variant/50 p-3' },
-      navItem('configuracoes', 'settings', 'Configurações'), navItem('ajuda', 'help', 'Ajuda e Suporte'),
+      config.user.caps.workspace && navItem('configuracoes', 'settings', 'Configurações'), navItem('ajuda', 'help', 'Ajuda e Suporte'),
       config.wpAdmin && h('a', { href: config.wpAdmin, class: 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium hover:bg-surface-container-high' }, icon('arrow_back'), 'Voltar ao WP'),
       h('a', { href: config.logoutUrl, class: 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium hover:bg-surface-container-high' }, icon('logout'), 'Sair')));
 

@@ -117,4 +117,78 @@ class WorkspaceRepository extends BaseRepository {
 		}
 		return $out;
 	}
+
+	/* ---------------------- Configurações (escrita) ---------------------- */
+
+	public function update_workspace( int $id, array $d ): void {
+		$this->db()->update( $this->t( 'workspaces' ), $d, array( 'id' => $id ), array_fill( 0, count( $d ), '%s' ), array( '%d' ) );
+	}
+
+	/** Todos os clientes (inclui arquivados) com pastas completas, para a tela de Configurações. */
+	public function admin_tree( int $workspace_id ): array {
+		$clientes = $this->rows( 'SELECT id, name, code, color_hex, status FROM ' . $this->t( 'clientes' ) . ' WHERE workspace_id = %d ORDER BY status ASC, name ASC', array( $workspace_id ) );
+		$pastas   = $clientes ? $this->rows(
+			'SELECT id, cliente_id, name, color_hex, campaign_status, budget_minutes, is_client_visible FROM ' . $this->t( 'pastas' ) . ' WHERE cliente_id IN (' . $this->in_ints( array_map( 'intval', array_column( $clientes, 'id' ) ) ) . ') ORDER BY position ASC, name ASC',
+			array_map( 'intval', array_column( $clientes, 'id' ) )
+		) : array();
+		$by = array();
+		foreach ( $pastas as $p ) {
+			$by[ (int) $p['cliente_id'] ][] = array(
+				'id' => (int) $p['id'], 'name' => $p['name'], 'color' => $p['color_hex'], 'campaign_status' => $p['campaign_status'],
+				'budget_minutes' => (int) $p['budget_minutes'], 'is_client_visible' => (bool) $p['is_client_visible'],
+			);
+		}
+		return array_map( static fn( $c ) => array( 'id' => (int) $c['id'], 'name' => $c['name'], 'code' => $c['code'], 'color' => $c['color_hex'], 'status' => $c['status'], 'pastas' => $by[ (int) $c['id'] ] ?? array() ), $clientes );
+	}
+
+	/** @param array<string,mixed> $d colunas já validadas */
+	public function update_cliente( int $id, array $d ): void {
+		$this->update_row( 'clientes', $id, $d, array( 'name' => '%s', 'code' => '%s', 'color_hex' => '%s', 'status' => '%s' ) );
+	}
+
+	public function update_pasta( int $id, array $d ): void {
+		$this->update_row( 'pastas', $id, $d, array( 'name' => '%s', 'color_hex' => '%s', 'campaign_status' => '%s', 'budget_minutes' => '%d', 'is_client_visible' => '%d', 'is_favorite' => '%d' ) );
+	}
+
+	private function update_row( string $table, int $id, array $d, array $allowed ): void {
+		$d = array_intersect_key( $d, $allowed );
+		if ( $d ) {
+			$this->db()->update( $this->t( $table ), $d, array( 'id' => $id ), array_map( static fn( $k ) => $allowed[ $k ], array_keys( $d ) ), array( '%d' ) );
+		}
+	}
+
+	/* ------------------------------ Tags -------------------------------- */
+
+	public function find_tag( int $id ): ?array {
+		return $this->row( 'SELECT * FROM ' . $this->t( 'tags' ) . ' WHERE id = %d', array( $id ) );
+	}
+
+	public function tag_by_name( int $workspace_id, string $name ): ?array {
+		return $this->row( 'SELECT * FROM ' . $this->t( 'tags' ) . ' WHERE workspace_id = %d AND name = %s', array( $workspace_id, $name ) );
+	}
+
+	public function create_tag( int $workspace_id, string $name, string $color ): int {
+		$this->db()->insert( $this->t( 'tags' ), array( 'workspace_id' => $workspace_id, 'name' => $name, 'color_hex' => $color ), array( '%d', '%s', '%s' ) );
+		return (int) $this->db()->insert_id;
+	}
+
+	public function update_tag( int $id, string $name, string $color ): void {
+		$this->db()->update( $this->t( 'tags' ), array( 'name' => $name, 'color_hex' => $color ), array( 'id' => $id ), array( '%s', '%s' ), array( '%d' ) );
+	}
+
+	public function delete_tag( int $id ): void {
+		$this->db()->delete( $this->t( 'tarefa_tags' ), array( 'tag_id' => $id ), array( '%d' ) );
+		$this->db()->delete( $this->t( 'tags' ), array( 'id' => $id ), array( '%d' ) );
+	}
+
+	/** Tags com número de tarefas que as usam. */
+	public function tags_with_usage( int $workspace_id ): array {
+		return array_map(
+			static fn( $t ) => array( 'id' => (int) $t['id'], 'name' => $t['name'], 'color' => $t['color_hex'], 'uses' => (int) $t['uses'] ),
+			$this->rows(
+				'SELECT g.id, g.name, g.color_hex, (SELECT COUNT(*) FROM ' . $this->t( 'tarefa_tags' ) . ' tt WHERE tt.tag_id = g.id) AS uses FROM ' . $this->t( 'tags' ) . ' g WHERE g.workspace_id = %d ORDER BY g.name ASC',
+				array( $workspace_id )
+			)
+		);
+	}
 }

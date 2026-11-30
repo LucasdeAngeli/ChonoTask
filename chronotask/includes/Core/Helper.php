@@ -36,6 +36,14 @@ class Helper {
 		return $value ?: $default;
 	}
 
+	public const META_RATE = 'chronotask_hourly_rate';
+
+	/** Taxa horária do usuário (R$). Dado sensível: nunca enviar a quem não tem ct_view_rates. */
+	public static function user_rate( int $user_id ): string {
+		$rate = (float) get_user_meta( $user_id, self::META_RATE, true );
+		return number_format( max( 0, $rate ), 2, '.', '' );
+	}
+
 	public static function asset_url( string $relative ): string {
 		return CHRONOTASK_URL . 'assets/' . ltrim( $relative, '/' );
 	}

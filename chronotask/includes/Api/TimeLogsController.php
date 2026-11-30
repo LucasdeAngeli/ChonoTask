@@ -163,6 +163,7 @@ class TimeLogsController extends RestController {
 
 		$rows   = array();
 		$totals = array( 'days' => array_fill_keys( $days, array( 's' => 0, 'b' => 0 ) ), 'total' => 0, 'billable' => 0 );
+		$amount = 0.0;
 		foreach ( $this->logs->range( $from, $to, $f ) as $r ) {
 			$day = $this->local_date( $r['started_at'] );
 			if ( ! isset( $totals['days'][ $day ] ) ) {
@@ -183,6 +184,7 @@ class TimeLogsController extends RestController {
 			$totals['days'][ $day ]['b']       += $bil;
 			$totals['total']                   += $sec;
 			$totals['billable']                += $bil;
+			$amount                            += $bil / 3600 * (float) $r['hourly_rate'];
 		}
 		$ws = ( new WorkspaceRepository() )->default_workspace();
 		return $this->ok( array(
@@ -191,6 +193,8 @@ class TimeLogsController extends RestController {
 			'goals'    => array( 'daily_minutes' => (int) ( $ws['daily_goal_minutes'] ?? 480 ), 'weekly_minutes' => (int) ( $ws['weekly_goal_minutes'] ?? 2400 ) ),
 			'rows'     => array_values( $rows ),
 			'totals'   => $totals,
+			// Valor monetário: só para quem tem ct_view_rates (LGPD); senão a chave nem existe.
+			'amount'   => PermissionManager::can( PermissionManager::CAP_VIEW_RATES ) ? round( $amount, 2 ) : null,
 		) );
 	}
 

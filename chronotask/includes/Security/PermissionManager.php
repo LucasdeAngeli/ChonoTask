@@ -80,6 +80,49 @@ class PermissionManager {
 		}
 	}
 
+	/** Papel ChronoTask atual do usuário: 'admin' | 'gestor' | 'colaborador' | 'cliente' | 'none'. */
+	public static function role_of( \WP_User $user ): string {
+		if ( user_can( $user, 'manage_options' ) ) {
+			return 'admin';
+		}
+		foreach ( array( 'gestor' => self::ROLE_MANAGER, 'colaborador' => self::ROLE_MEMBER, 'cliente' => self::ROLE_CLIENT ) as $key => $slug ) {
+			if ( in_array( $slug, (array) $user->roles, true ) ) {
+				return $key;
+			}
+		}
+		return 'none';
+	}
+
+	/**
+	 * Define o papel ChronoTask (gestor|colaborador|cliente|none) preservando os demais papéis do WP.
+	 * Administradores do WP e o próprio usuário logado não podem ser alterados (evita escalada e auto-bloqueio).
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function set_user_role( int $user_id, string $role, int $acting_user_id ) {
+		$map  = array( 'gestor' => self::ROLE_MANAGER, 'colaborador' => self::ROLE_MEMBER, 'cliente' => self::ROLE_CLIENT );
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			return new \WP_Error( 'ct_not_found', 'Usuário não encontrado.', array( 'status' => 404 ) );
+		}
+		if ( 'none' !== $role && ! isset( $map[ $role ] ) ) {
+			return new \WP_Error( 'ct_invalid_role', 'Papel inválido.', array( 'status' => 422 ) );
+		}
+		if ( user_can( $user, 'manage_options' ) ) {
+			return new \WP_Error( 'ct_admin_locked', 'Administradores do WordPress têm acesso total e não podem ser alterados aqui.', array( 'status' => 422 ) );
+		}
+		if ( $user_id === $acting_user_id ) {
+			return new \WP_Error( 'ct_self_change', 'Você não pode alterar o seu próprio papel.', array( 'status' => 422 ) );
+		}
+		foreach ( $map as $slug ) {
+			$user->remove_role( $slug );
+		}
+		if ( 'none' !== $role ) {
+			$user->add_role( $map[ $role ] );
+		}
+		return true;
+	}
+
 	public static function can( string $cap, ?int $user_id = null ): bool {
 		return $user_id ? user_can( $user_id, $cap ) : current_user_can( $cap );
 	}

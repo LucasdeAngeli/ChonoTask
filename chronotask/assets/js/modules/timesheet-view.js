@@ -79,10 +79,11 @@ export function mountTimesheet(root, scope = {}) {
     const weekGoal = goals.weekly_minutes * 60, non = totals.total - totals.billable;
     const daysWith = Object.values(totals.days).filter((x) => x.s > 0).length;
     body.append(
-      h('div', { class: 'grid gap-4 sm:grid-cols-2 xl:grid-cols-4' },
+      h('div', { class: `grid gap-4 sm:grid-cols-2 ${d.amount != null ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}` },
         kpi('Total da semana', hours(totals.total), `meta ${hours(weekGoal)}`, weekGoal ? Math.round(100 * totals.total / weekGoal) : 0),
         kpi('Horas faturáveis', hours(totals.billable), totals.total ? `${Math.round(100 * totals.billable / totals.total)}% do total` : '—', totals.total ? Math.round(100 * totals.billable / totals.total) : 0),
         kpi('Não faturáveis', hours(non), totals.total ? `${Math.round(100 * non / totals.total)}% do total` : '—'),
+        d.amount != null && kpi('Valor faturável', new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.amount), 'horas faturáveis × taxa'),
         kpi('Média por dia com registro', daysWith ? hours(totals.total / daysWith) : '0,0h', `${daysWith} dia${daysWith === 1 ? '' : 's'} com horas`)),
       chart(d), grid(d));
   }

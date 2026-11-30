@@ -12,6 +12,8 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 - [x] Fontes e ícones **self-hosted** (sem Google Fonts) + CSP restritiva em `/chronotask/`
 - [x] **TimeLogs**: cronômetro global (pill no header, título da aba, sync entre abas), Play na Lista, Gravar no Kanban, widget no drawer (sessões + registro manual); 1 sessão ativa por usuário, teto de 12 h por sessão, cron fecha sessões esquecidas
 - [x] **Timesheet** (`/tempo` e aba *Horas* da pasta): navegador semanal (W49), filtros cliente/colaborador/tipo, KPIs vs meta, gráfico de barras vs meta diária, **grade editável** (aceita `1:30`, `1,5`, `2h30`, `45m`), adicionar horas, exportar **CSV** (anti-injeção de fórmula) e **PDF** (impressão)
+- [x] **Configurações** (`/configuracoes`): metas do workspace, clientes/pastas (sigla, cor, orçamento, visibilidade, arquivar), tags, **Equipe** (papéis, vínculo de usuários Cliente a clientes, **taxa por hora**) e **Armazenamento** (diagnóstico do vault, caminho, limite, flags de desinstalação)
+- [x] Taxas: guardadas como *snapshot* em cada apontamento; o valor só sai do servidor para quem tem `ct_view_rates` (KPI "Valor faturável" no Timesheet)
 - [ ] Próximas etapas: Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
@@ -21,7 +23,8 @@ Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chrono
 Em **Nginx** o `.htaccess` não vale: bloqueie o fallback com `location ~ /chronotask-vault- { deny all; }`.
 
 ## API REST (`/wp-json/chronotask/v1`)
-`GET bootstrap` · `POST clientes|pastas` · `GET|POST tarefas` · `GET|PATCH|DELETE tarefas/{id}` · `POST tarefas/bulk` ·
+`GET bootstrap` · `POST clientes|pastas` · `GET settings` · `PATCH settings/workspace|storage` · `PATCH clientes|pastas/{id}` · `POST|PATCH|DELETE tags` · `GET team` · `PATCH team/{id}` ·
+`GET|POST tarefas` · `GET|PATCH|DELETE tarefas/{id}` · `POST tarefas/bulk` ·
 `POST tarefas/reorder` · `GET time/active|timesheet|export` · `POST time/start|stop|manual|cell` · `DELETE time/{id}` ·
 `POST tarefas/{id}/subtarefas|comentarios|dependencias` · `PATCH|DELETE subtarefas/{id}` · `POST me/theme`.
 Autenticação por cookie + `X-WP-Nonce`; permissões por capability (`ct_access`, `ct_manage_tasks`, `ct_manage_workspace`).
@@ -46,5 +49,6 @@ php tests/vault-test.php default /caminho/temporario
 php -d open_basedir=/caminho/temporario/site/public_html:$PWD tests/vault-test.php default /caminho/temporario
 php tests/authguard-test.php
 php tests/timesheet-test.php
+php tests/team-test.php
 NODE_PATH=$(npm root -g) node tests/ui-smoke.mjs /tmp   # requer playwright
 ```

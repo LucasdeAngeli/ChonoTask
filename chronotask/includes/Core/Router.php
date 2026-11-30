@@ -98,6 +98,8 @@ class Router {
 					'rates'    => PermissionManager::can( PermissionManager::CAP_VIEW_RATES ),
 					'time'     => PermissionManager::can( PermissionManager::CAP_LOG_TIME ),
 					'export'   => PermissionManager::can( PermissionManager::CAP_EXPORT ),
+					'team'     => PermissionManager::can( PermissionManager::CAP_MANAGE_TEAM ),
+					'admin'    => current_user_can( 'manage_options' ),
 					'client'   => PermissionManager::is_client(),
 				),
 			),

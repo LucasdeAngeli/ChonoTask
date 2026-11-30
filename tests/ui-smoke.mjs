@@ -16,12 +16,13 @@ const iso = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
 const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task', status: 'todo', priority: 'none', start_date: null, due_date: null, estimated_minutes: 120, logged_seconds: 3600,
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
+const settingsCalls = []; const members = [{ id: 1, name: 'Ana Souza', login: 'ana', avatar: team[0].avatar, role: 'admin', client_ids: [], is_self: true, rate: 150 }, { id: 7, name: 'Bruno Lima', login: 'bruno', avatar: team[0].avatar, role: 'none', client_ids: [], is_self: false, rate: 0 }];
 const reorders = []; const sheetQueries = []; const cellPosts = [];
 const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>', status: 'in_progress', priority: 'urgent', due_date: '2020-01-02 00:00:00', tags: ['BlackFriday'], subtask_total: 5, subtask_done: 3 }),
   mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
 const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
 const cfg = { version: 't', baseUrl: 'http://localhost:8099/chronotask/', restUrl: 'http://localhost:8099/wp-json/chronotask/v1/', nonce: 'n', wpAdmin: 'http://x/wp-admin/', logoutUrl: '#', theme: 'light',
-  user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, time: true, export: true, client: false } } };
+  user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, time: true, export: true, team: true, admin: true, client: false } } };
 const json = (res, d, s = 200) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
 
 const server = http.createServer((req, res) => {
@@ -40,8 +41,14 @@ const server = http.createServer((req, res) => {
         const row = { task_id: 1082, code: '#AQ-1082', title: 'Briefing atualizado', cliente_name: 'Acqua Brasil', pasta_name: 'Marketing Digital', color: '#4648d4', days: z(), total: 0 };
         row.days[days[0]] = { s: 28800, b: 21600 }; row.days[days[1]] = { s: 14400, b: 14400 }; row.total = 43200;
         const totals = { days: z(), total: 43200, billable: 36000 }; totals.days[days[0]] = { s: 28800, b: 21600 }; totals.days[days[1]] = { s: 14400, b: 14400 };
-        return json(res, { week: { start: days[0], end: days[6], number: 49, days, today: '2026-12-01' }, editable: true, goals: { daily_minutes: 480, weekly_minutes: 2400 }, rows: [row], totals });
+        return json(res, { week: { start: days[0], end: days[6], number: 49, days, today: '2026-12-01' }, editable: true, goals: { daily_minutes: 480, weekly_minutes: 2400 }, rows: [row], totals, amount: 1250.5 });
       }
+      if (p === 'settings') return json(res, { workspace: { id: 1, name: 'Agência Horizonte', daily_goal_minutes: 480, weekly_goal_minutes: 2400 }, clientes: [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', status: 'active', pastas: [{ id: 10, name: 'Marketing Digital', color: '#4648d4', campaign_status: 'Em Andamento', budget_minutes: 6000, is_client_visible: false }] }], tags: [{ id: 1, name: 'BlackFriday', color: '#ff0000', uses: 3 }] });
+      if (p === 'settings/workspace') { settingsCalls.push(['workspace', b]); return json(res, {}); }
+      if (p === 'tags' && req.method === 'POST') { settingsCalls.push(['tag', b]); return json(res, { id: 2 }, 201); }
+      if (p === 'team') return json(res, { users: members, can_edit_rates: true });
+      if (p.startsWith('team/')) { settingsCalls.push(['member', b]); const m = members.find((x) => x.id === +p.split('/')[1]); if (b.role) m.role = b.role; if (b.client_ids) m.client_ids = b.client_ids; if (b.rate != null) m.rate = b.rate; return json(res, { users: members, can_edit_rates: true }); }
+      if (p === 'settings/storage') return json(res, { status: { ok: false, path: '/var/www/html/wp-content/chronotask-vault-ab12', source: 'fallback', warnings: ['Usando diretório de fallback dentro de wp-content'], attempts: [{ source: 'default', path: '/var/www/chronotask-vault', ok: false, reason: 'bloqueado por open_basedir' }], checked_at: 1800000000 }, custom_path: '', constant_set: false, max_upload_mb: 50, purge_on_uninstall: false, purge_vault: false });
       if (p === 'time/cell') { cellPosts.push(b); return json(res, { ok: true }); }
       if (p === 'time/export') return json(res, { filename: 'chronotask-horas.csv', csv: '\ufeffData;Colaborador\r\n30/11/2026;Ana\r\n' });
       if (p === 'time/active') return json(res, { active: activeLog, server_now: iso(new Date()) });
@@ -175,6 +182,34 @@ const { parseDuration } = await import('/home/user/ChonoTask/chronotask/assets/j
 if (parseDuration) {
   check('parseDuration: 1:30 / 1,5 / 2h30 / 45m / 2 / lixo', [parseDuration('1:30'), parseDuration('1,5'), parseDuration('2h30'), parseDuration('45m'), parseDuration('2'), parseDuration('abc')].join() === '90,90,150,45,120,');
 }
+
+// ---- Valor faturável (ct_view_rates) ----
+check('Timesheet mostra "Valor faturável" em R$ quando o servidor envia amount', await page.locator('text=/R\\$\\s*1\\.250,50/').count() >= 1);
+
+// ---- Configurações ----
+await page.click('a[data-nav="configuracoes"]');
+await page.waitForSelector('nav[aria-label="Configurações"]');
+check('5 abas de configurações para administrador', await page.locator('nav[aria-label="Configurações"] a').count() === 5);
+await page.getByLabel('Meta diária (horas)').fill('7.5');
+await page.click('button:has-text("Salvar")'); await page.waitForTimeout(300);
+const wsCall = settingsCalls.find((c) => c[0] === 'workspace');
+check('meta diária 7,5h => PATCH com 450 minutos', wsCall && wsCall[1].daily_goal_minutes === 450 && wsCall[1].weekly_goal_minutes === 2400);
+await page.click('nav[aria-label="Configurações"] a:has-text("Equipe")'); await page.waitForSelector('text=Bruno Lima');
+check('administrador aparece como acesso total, sem seletor de papel', await page.locator('text=Administrador (acesso total)').count() === 1);
+await page.selectOption('select[aria-label="Papel de Bruno Lima"]', 'cliente');
+check('papel Cliente mostra o vínculo com clientes', await page.locator('button[aria-pressed]:has-text("Acqua Brasil")').count() === 1);
+await page.click('button[aria-pressed]:has-text("Acqua Brasil")');
+await page.fill('input[aria-label="Taxa por hora de Bruno Lima"]', '95.5');
+await page.locator('div:has(> img) >> button:has-text("Salvar")').last().click(); await page.waitForTimeout(300);
+const mc = settingsCalls.find((c) => c[0] === 'member');
+check('PATCH da equipe leva papel, clientes vinculados e taxa', mc && mc[1].role === 'cliente' && mc[1].client_ids[0] === 5 && mc[1].rate === 95.5);
+await page.click('nav[aria-label="Configurações"] a:has-text("Tags")'); await page.waitForSelector('text=3 tarefas');
+await page.fill('input[aria-label="Nome da nova tag"]', 'Dev'); await page.click('button:has-text("Adicionar")'); await page.waitForTimeout(300);
+check('criar tag envia POST /tags', settingsCalls.some((c) => c[0] === 'tag' && c[1].name === 'Dev'));
+await page.click('nav[aria-label="Configurações"] a:has-text("Armazenamento")'); await page.waitForSelector('text=Cofre de anexos');
+check('armazenamento mostra alerta do fallback e diagnóstico', await page.locator('text=Atenção').count() === 1 && await page.locator('text=Diagnóstico das tentativas').count() === 1);
+await page.screenshot({ path: `${out}/config.png` });
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
 
 await page.keyboard.press('Control+k');
 await page.fill('input[aria-label="Busca global"]', 'aprov');

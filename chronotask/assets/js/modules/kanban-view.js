@@ -4,6 +4,7 @@ import { state, on, emit } from '../core/store.js';
 import { STATUS, STATUS_ORDER, PRIORITY, dueStatus, formatSeconds, formatMinutes } from '../core/format.js';
 import { openTaskDrawer } from './task-drawer.js';
 import { avatarStack } from './list-view.js';
+import { trackButton } from './timer.js';
 
 const STRIPE = { urgent: 'bg-error', high: 'bg-orange-500', medium: 'bg-yellow-400', low: 'bg-sky-500', none: 'bg-outline-variant' };
 
@@ -83,7 +84,8 @@ export function mountKanbanView(root, scope) {
         h('div', { class: 'flex items-center gap-3' },
           due && h('span', { class: due.tone }, due.text),
           t.comment_count > 0 && h('span', { class: 'inline-flex items-center gap-0.5' }, icon('chat_bubble', '!text-sm'), t.comment_count),
-          t.attachment_count > 0 && h('span', { class: 'inline-flex items-center gap-0.5' }, icon('attach_file', '!text-sm'), t.attachment_count)),
+          t.attachment_count > 0 && h('span', { class: 'inline-flex items-center gap-0.5' }, icon('attach_file', '!text-sm'), t.attachment_count),
+          t.status !== 'done' && trackButton(t.id, { label: true })),
         avatarStack(t.assignees)));
   }
 
@@ -140,6 +142,7 @@ export function mountKanbanView(root, scope) {
   }
 
   const off = on('task', (d) => { if (!d?.skip) load(); });
+  const offTimer = on('timer', () => !ui.loading && render());
   load();
-  return { destroy() { off(); } };
+  return { destroy() { off(); offTimer(); } };
 }

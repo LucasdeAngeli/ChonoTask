@@ -11,6 +11,8 @@ const root = path.resolve(import.meta.dirname, '../chronotask');
 const out = process.argv[2] || '/tmp';
 const team = [{ id: 1, name: 'Ana Souza', avatar: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }];
 let seq = 1080;
+let activeLog = null; let logId = 0; const timeLogs = [];
+const iso = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
 const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task', status: 'todo', priority: 'none', start_date: null, due_date: null, estimated_minutes: 120, logged_seconds: 3600,
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
@@ -19,7 +21,7 @@ const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>
   mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
 const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
 const cfg = { version: 't', baseUrl: 'http://localhost:8099/chronotask/', restUrl: 'http://localhost:8099/wp-json/chronotask/v1/', nonce: 'n', wpAdmin: 'http://x/wp-admin/', logoutUrl: '#', theme: 'light',
-  user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, client: false } } };
+  user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, time: true, client: false } } };
 const json = (res, d, s = 200) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
 
 const server = http.createServer((req, res) => {
@@ -31,18 +33,22 @@ const server = http.createServer((req, res) => {
       if (p === 'bootstrap') return json(res, { workspace: { id: 1, name: 'Agência Horizonte' }, tree, tags: [], team });
       if (p === 'tarefas' && req.method === 'GET') { const q = u.searchParams.get('q'); return json(res, { items: tasks.filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase())) }); }
       if (p === 'tarefas' && req.method === 'POST') { const t = mk({ title: b.title, status: b.status || 'todo' }); tasks.push(t); return json(res, t, 201); }
+      if (p === 'time/active') return json(res, { active: activeLog, server_now: iso(new Date()) });
+      if (p === 'time/start') { const t = tasks.find((x) => x.id === b.task_id); activeLog = { id: ++logId, task_id: t.id, task_code: t.code, task_title: t.title, started_at: iso(new Date(Date.now() - 5000)) }; return json(res, { active: activeLog, server_now: iso(new Date()) }); }
+      if (p === 'time/stop') { if (activeLog) { const t = tasks.find((x) => x.id === activeLog.task_id); t.logged_seconds += 120; timeLogs.push({ id: activeLog.id, user_id: 1, user: 'Ana Souza', description: null, started_at: activeLog.started_at, ended_at: iso(new Date()), seconds: 120, billable: true, running: false }); } activeLog = null; return json(res, { active: null, server_now: iso(new Date()) }); }
+      if (p === 'time/manual') { timeLogs.push({ id: ++logId, user_id: 1, user: 'Ana Souza', description: b.description, started_at: b.date + ' 12:00:00', ended_at: null, seconds: b.minutes * 60, billable: b.billable, running: false }); return json(res, { id: logId }, 201); }
       if (p === 'me/theme') return json(res, { theme: b.theme });
       if (p === 'tarefas/reorder') { reorders.push(b); b.ids.forEach((id, i) => { const t = tasks.find((x) => x.id === id); t.status = b.status; t.position = i + 1; }); return json(res, { ok: true }); }
       if (p === 'tarefas/bulk') { tasks.filter((t) => b.ids.includes(t.id)).forEach((t) => Object.assign(t, b.changes)); return json(res, { affected: b.ids.length }); }
       const m = p.match(/^tarefas\/(\d+)$/); const t = m && tasks.find((x) => x.id === +m[1]);
-      if (t && req.method === 'GET') return json(res, { ...t, timeline: [{ id: 1, user: 'Ana Souza', action: 'task_created', payload: null, at: '2026-11-30 10:00:00' }] });
+      if (t && req.method === 'GET') return json(res, { ...t, time_logs: timeLogs, timeline: [{ id: 1, user: 'Ana Souza', action: 'task_created', payload: null, at: '2026-11-30 10:00:00' }] });
       if (t && req.method === 'PATCH') { Object.assign(t, b); return json(res, t); }
       return json(res, { code: 'nf', message: 'x' }, 404);
     });
     return;
   }
   if (u.pathname.startsWith('/chronotask/')) {
-    return res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><head><meta charset=utf-8><link rel=stylesheet href="/assets/css/chronotask.css"></head><body class="bg-surface text-on-surface"><div id="ct-app"></div><script type="application/json" id="ct-config">${JSON.stringify(cfg)}</script><script type="module" src="/assets/js/app.js"></script></body></html>`);
+    return res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><head><meta charset=utf-8><title>ChronoTask</title><link rel=stylesheet href="/assets/css/chronotask.css"></head><body class="bg-surface text-on-surface"><div id="ct-app"></div><script type="application/json" id="ct-config">${JSON.stringify(cfg)}</script><script type="module" src="/assets/js/app.js"></script></body></html>`);
   }
   const f = path.join(root, u.pathname);
   if (f.startsWith(root) && fs.existsSync(f) && fs.statSync(f).isFile()) return res.writeHead(200, { 'Content-Type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : f.endsWith('.woff2') ? 'font/woff2' : 'text/plain' }).end(fs.readFileSync(f));
@@ -106,6 +112,31 @@ check('ícones self-hosted carregam (font local)', iconFont);
 check('nenhuma requisição a domínio externo', external.length === 0);
 if (external.length) console.log(external);
 
+// ---- Cronômetro / TimeLogs ----
+await page.click('nav[aria-label="Visualizações"] a:has-text("Kanban")'); await page.waitForSelector('article[data-id="1081"]');
+await page.locator('article[data-id="1081"]').getByRole('button', { name: 'Iniciar cronômetro' }).click();
+await page.waitForSelector('[role=timer]');
+const t0 = await page.locator('[role=timer] .mono-timer').innerText();
+check('pill do header aparece com contador HH:MM:SS', /^00:00:\d\d$/.test(t0));
+await page.waitForTimeout(2100);
+check('contador avança em tempo real', (await page.locator('[role=timer] .mono-timer').innerText()) !== t0);
+check('título da página mostra o contador', /^\d\d:\d\d:\d\d · /.test(await page.title()));
+check('cartão da tarefa ativa mostra "Parar"', await page.locator('article[data-id="1081"]').getByRole('button', { name: 'Parar cronômetro' }).count() === 1);
+await page.click('article[data-id="1083"]');
+await page.waitForSelector('[role=dialog] >> text=Iniciar cronômetro');
+check('drawer avisa que iniciar encerra o cronômetro de outra tarefa', await page.locator('text=encerra o cronômetro de #AQ-1081').count() === 1);
+await page.click('[role=dialog] >> text=Registrar manual');
+await page.fill('input[name=minutes]', '45'); await page.fill('input[name=description]', 'Reunião de alinhamento');
+await page.click('form >> text=Registrar'); await page.waitForSelector('[role=dialog] >> text=Reunião de alinhamento');
+check('registro manual aparece na lista de sessões do drawer', await page.locator('text=45m').count() >= 1);
+await page.click('[role=dialog] >> text=Iniciar cronômetro');
+await page.waitForFunction(() => document.querySelector('[role=timer]')?.innerText.includes('#AQ-1083'));
+check('iniciar outra tarefa troca o cronômetro do header', true);
+await page.keyboard.press('Escape');
+await page.click('[role=timer] >> text=Parar');
+await page.waitForFunction(() => !document.querySelector('[role=timer]') || document.querySelector('[role=timer]').classList.contains('hidden'));
+check('Parar esconde o pill e salva a sessão', activeLog === null && timeLogs.length >= 2);
+
 await page.keyboard.press('Control+k');
 await page.fill('input[aria-label="Busca global"]', 'aprov');
 await page.waitForSelector('#ct-palette >> text=Aprovação final');
@@ -115,7 +146,7 @@ await page.keyboard.press('Escape');
 await page.click('button[aria-label="Alternar tema"]');
 check('modo escuro alterna classe .dark', await page.evaluate(() => document.documentElement.classList.contains('dark')));
 await page.screenshot({ path: `${out}/dark.png` });
-const toasts = await page.evaluate(() => document.getElementById('ct-toasts')?.innerText || '');
+const toasts = await page.evaluate(() => document.querySelector('#ct-toasts .bg-error')?.innerText || '');
 check('sem erros de JS nem toasts de erro', errors.length === 0 && !toasts);
 if (toasts) console.log('toasts:', toasts);
 if (errors.length) console.log(errors);

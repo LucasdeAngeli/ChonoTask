@@ -10,7 +10,8 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 - [x] CSS Tailwind compilado e versionado (`assets/css/chronotask.css`)
 - [x] **Kanban** (drag & drop otimista, `POST tarefas/reorder`, Alt+←/→ no teclado) e abas da pasta (Lista | Kanban)
 - [x] Fontes e ícones **self-hosted** (sem Google Fonts) + CSP restritiva em `/chronotask/`
-- [ ] Próximas etapas: TimeLogs + cronômetro global, Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
+- [x] **TimeLogs**: cronômetro global (pill no header, título da aba, sync entre abas), Play na Lista, Gravar no Kanban, widget no drawer (sessões + registro manual); 1 sessão ativa por usuário, teto de 12 h por sessão, cron fecha sessões esquecidas
+- [ ] Próximas etapas: Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
 Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chronotask_vault_path` →
@@ -20,6 +21,7 @@ Em **Nginx** o `.htaccess` não vale: bloqueie o fallback com `location ~ /chron
 
 ## API REST (`/wp-json/chronotask/v1`)
 `GET bootstrap` · `POST clientes|pastas` · `GET|POST tarefas` · `GET|PATCH|DELETE tarefas/{id}` · `POST tarefas/bulk` ·
+`POST tarefas/reorder` · `GET time/active` · `POST time/start|stop|manual` · `DELETE time/{id}` ·
 `POST tarefas/{id}/subtarefas|comentarios|dependencias` · `PATCH|DELETE subtarefas/{id}` · `POST me/theme`.
 Autenticação por cookie + `X-WP-Nonce`; permissões por capability (`ct_access`, `ct_manage_tasks`, `ct_manage_workspace`).
 Perfil **Cliente** só vê tarefas `is_client_visible=1` dos clientes listados no user meta `chronotask_client_ids`.

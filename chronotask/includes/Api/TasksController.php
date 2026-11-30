@@ -83,8 +83,10 @@ class TasksController extends RestController {
 		if ( PermissionManager::is_client() ) { // histórico e comentários são internos
 			$task['comments'] = array();
 			$task['timeline'] = array();
+			$task['time_logs'] = array();
 		} else {
 			$task['timeline'] = $this->audit->timeline( (int) $req['id'] );
+			$task['time_logs'] = ( new \ChronoTask\Database\TimeLogRepository() )->for_task( (int) $req['id'] );
 		}
 		return $this->ok( $task );
 	}

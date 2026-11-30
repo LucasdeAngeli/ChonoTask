@@ -5,6 +5,7 @@ import { mountListView } from './modules/list-view.js';
 import { mountKanbanView } from './modules/kanban-view.js';
 import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
+import { mountHeaderTimer, syncTimer } from './modules/timer.js';
 
 const config = JSON.parse(document.getElementById('ct-config').textContent);
 config.basePath = new URL(config.baseUrl).pathname; // ex.: /chronotask/
@@ -14,7 +15,7 @@ setConfig(config);
 const root = document.getElementById('ct-app');
 const expanded = new Set(JSON.parse(sessionStorage.getItem('ct-expanded') || '[]'));
 let view = null;
-let main, sidebarTree, breadcrumb;
+let main, sidebarTree, breadcrumb, timerSlot;
 
 /* ------------------------------ Rotas ------------------------------ */
 const routePath = () => location.pathname.slice(config.basePath.length).replace(/\/+$/, '');
@@ -172,6 +173,7 @@ function buildShell() {
     h('button', { class: 'ml-2 hidden items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm text-on-surface-variant sm:flex', onclick: openPalette },
       icon('search', '!text-base'), 'Buscar tarefas…', h('kbd', { class: 'ml-6 rounded bg-surface-container-high px-1.5 text-xs' }, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K')),
     h('div', { class: 'ml-auto flex items-center gap-2' },
+      (timerSlot = h('div')),
       config.user.caps.manage && h('button', { class: 'ct-btn-primary', onclick: () => newTask() }, icon('add', '!text-base'), h('span', { class: 'hidden sm:inline' }, 'Nova Tarefa')),
       h('button', { class: 'ct-btn-ghost', 'aria-label': 'Alternar tema', onclick: toggleTheme }, icon('contrast')),
       h('img', { src: config.user.avatar, alt: config.user.name, title: config.user.name, class: 'h-8 w-8 rounded-full' })));
@@ -209,6 +211,8 @@ window.addEventListener('popstate', route);
   try {
     setBoot(await api.get('bootstrap'));
     buildShell();
+    mountHeaderTimer(timerSlot, openTaskDrawer);
+    await syncTimer();
     on('boot', renderTree);
     on('task', () => api.get('bootstrap').then(setBoot).catch(() => {})); // contadores da sidebar
     renderTree();

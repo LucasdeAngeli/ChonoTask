@@ -1,6 +1,7 @@
-import { h, icon, clear, debounce, toast } from '../core/dom.js';
+import { h, icon, clear, debounce, toast, formModal } from '../core/dom.js';
 import { api } from '../core/api.js';
-import { state, emit } from '../core/store.js';
+import { state, emit, on } from '../core/store.js';
+import { isRunning, toggleTimer, canTrack, timer, elapsedSeconds, clock } from './timer.js';
 import { STATUS, STATUS_ORDER, PRIORITY, dateOnly, dueStatus, formatSeconds, formatMinutes, formatDateTime } from '../core/format.js';
 
 let current = null; // { destroy }
@@ -19,13 +20,16 @@ export async function openTaskDrawer(id) {
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const prevFocus = document.activeElement;
 
+  let live = null;
+  const offTimer = on('timer', () => task && reload());
+  const cleanup = () => { clearInterval(live); offTimer(); document.removeEventListener('keydown', onKey); };
   function close() {
     saveNow.flush?.();
-    overlay.remove(); document.removeEventListener('keydown', onKey); current = null; prevFocus?.focus?.();
+    overlay.remove(); cleanup(); current = null; prevFocus?.focus?.();
   }
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);
-  current = { destroy: () => { overlay.remove(); document.removeEventListener('keydown', onKey); } };
+  current = { destroy: () => { overlay.remove(); cleanup(); } };
 
   let task;
   const pending = {};
@@ -45,6 +49,7 @@ export async function openTaskDrawer(id) {
   const set = (field, value) => { pending[field] = value; saveNow(); };
 
   async function reload() {
+    await flush(); // não perde edição pendente ao recarregar
     try { task = await api.get(`tarefas/${id}`); render(); } catch (e) { toast(e.message, 'error'); close(); }
   }
   const apply = (t) => { task = { ...t, timeline: task.timeline }; emit('task', { type: 'updated', task: t }); render(); };
@@ -90,11 +95,7 @@ export async function openTaskDrawer(id) {
 
       !isClient && section('Responsáveis', assigneePicker(ro)),
 
-      h('div', { class: 'rounded-xl bg-surface-container-low p-4' },
-        h('div', { class: 'flex items-baseline justify-between text-sm' }, h('span', { class: 'font-semibold' }, 'Tempo registrado'),
-          h('span', { class: 'mono-timer' }, `${formatSeconds(task.logged_seconds)} / ${formatMinutes(task.estimated_minutes)}`)),
-        h('div', { class: 'mt-2 h-2 overflow-hidden rounded-full bg-surface-container-high' },
-          h('div', { class: 'h-full bg-secondary', style: `width:${task.estimated_minutes ? Math.min(100, Math.round(task.logged_seconds / 60 / task.estimated_minutes * 100)) : 0}%` }))),
+      !isClient && timeWidget(),
 
       section('Dependências', dependencies(ro)),
       section('Descrição', richText('description', task.description, 'Descreva a tarefa…', ro)),
@@ -106,6 +107,47 @@ export async function openTaskDrawer(id) {
     footer.append(syncLabel, ro ? h('span') : h('div', { class: 'flex items-center gap-2' },
       h('button', { class: 'ct-btn-ghost', onclick: () => { task.is_archived = !task.is_archived; set('is_archived', task.is_archived); toast(task.is_archived ? 'Tarefa arquivada' : 'Tarefa restaurada'); if (task.is_archived) setTimeout(close, 900); } }, icon('archive', '!text-base'), task.is_archived ? 'Restaurar' : 'Arquivar'),
       task.status !== 'done' && h('button', { class: 'ct-btn-primary', onclick: () => { task.status = 'done'; set('status', 'done'); saveNow.flush(); } }, icon('check', '!text-base'), 'Marcar como Concluída')));
+  }
+
+  /** Widget de tempo: total x estimativa, cronômetro e sessões recentes. */
+  function timeWidget() {
+    clearInterval(live);
+    const running = isRunning(id);
+    const total = task.logged_seconds;
+    const pct = task.estimated_minutes ? Math.min(100, Math.round(total / 60 / task.estimated_minutes * 100)) : 0;
+    const ticker = h('span', { class: 'mono-timer text-sm font-semibold text-secondary' }, clock(elapsedSeconds()));
+    if (running) live = setInterval(() => { ticker.textContent = clock(elapsedSeconds()); }, 1000);
+    const logs = task.time_logs || [];
+    return h('div', { class: 'rounded-xl bg-surface-container-low p-4' },
+      h('div', { class: 'flex items-baseline justify-between text-sm' }, h('span', { class: 'font-semibold' }, 'Tempo registrado'),
+        h('span', { class: 'mono-timer' }, `${formatSeconds(total)} / ${formatMinutes(task.estimated_minutes)} · ${pct}%`)),
+      h('div', { class: 'mt-2 h-2 overflow-hidden rounded-full bg-surface-container-high' }, h('div', { class: `h-full ${pct >= 100 ? 'bg-error' : 'bg-secondary'}`, style: `width:${pct}%` })),
+      canTrack() && h('div', { class: 'mt-3 flex flex-wrap items-center gap-2' },
+        h('button', { class: running ? 'ct-btn bg-secondary text-surface-container-lowest' : 'ct-btn-primary', onclick: () => toggleTimer(id) }, icon(running ? 'stop' : 'play_arrow', '!text-base'), running ? 'Parar cronômetro' : 'Iniciar cronômetro'),
+        running && ticker,
+        h('button', { class: 'ct-btn-ghost', onclick: manualEntry }, icon('add', '!text-base'), 'Registrar manual')),
+      timer.active && !running && canTrack() && h('p', { class: 'mt-2 text-xs text-on-surface-variant' }, `Iniciar aqui encerra o cronômetro de ${timer.active.task_code}.`),
+      logs.length > 0 && h('ul', { class: 'mt-3 space-y-1 border-t border-outline-variant/40 pt-3' }, logs.map((l) => h('li', { class: 'group flex items-center gap-2 text-xs' },
+        h('span', { class: `h-2 w-2 shrink-0 rounded-full ${l.running ? 'animate-pulse bg-secondary' : l.billable ? 'bg-secondary' : 'bg-outline-variant'}`, title: l.billable ? 'Faturável' : 'Não faturável' }),
+        h('span', { class: 'text-on-surface-variant' }, formatDateTime(l.started_at)),
+        h('span', { class: 'min-w-0 flex-1 truncate' }, `${l.user}${l.description ? ` — ${l.description}` : ''}`),
+        h('span', { class: 'mono-timer font-semibold' }, l.running ? 'em andamento' : formatSeconds(l.seconds)),
+        !l.running && (l.user_id === state.config.user.id || state.config.user.caps.workspace) && h('button', { class: 'invisible text-on-surface-variant hover:text-error group-hover:visible', 'aria-label': 'Excluir sessão',
+          onclick: async () => { if (!confirm('Excluir esta sessão de tempo?')) return; try { await api.del(`time/${l.id}`); emit('task', { type: 'time' }); await reload(); } catch (e) { toast(e.message, 'error'); } } }, icon('close', '!text-base')))))
+    );
+  }
+
+  function manualEntry() {
+    formModal({
+      title: 'Registrar tempo manualmente', submitLabel: 'Registrar',
+      fields: [
+        { name: 'date', label: 'Data', type: 'date', required: true, value: new Date().toLocaleDateString('sv-SE') },
+        { name: 'minutes', label: 'Duração (minutos)', type: 'number', required: true, value: 60 },
+        { name: 'description', label: 'Descrição (opcional)', maxlength: 255 },
+        { name: 'billable', label: 'Tipo', type: 'select', value: '1', options: [{ value: '1', label: 'Faturável' }, { value: '0', label: 'Não faturável' }] },
+      ],
+      onSubmit: async (v) => { await api.post('time/manual', { task_id: id, date: v.date, minutes: Number(v.minutes), description: v.description, billable: v.billable === '1' }); emit('task', { type: 'time' }); await reload(); },
+    });
   }
 
   function assigneePicker(ro) {

@@ -3,6 +3,7 @@ import { api } from '../core/api.js';
 import { state, on, emit } from '../core/store.js';
 import { STATUS, STATUS_ORDER, PRIORITY, dueStatus, formatSeconds, formatMinutes, initials } from '../core/format.js';
 import { openTaskDrawer } from './task-drawer.js';
+import { trackButton, isRunning } from './timer.js';
 
 const GROUPS = {
   status: { keys: STATUS_ORDER, label: (k) => STATUS[k].label, of: (t) => t.status },
@@ -119,7 +120,7 @@ export function mountListView(root, scope) {
         h('span', { class: 'truncate', title: `${t.cliente_name} / ${t.pasta_name}` }, t.pasta_name)),
       h('div', { class: 'hidden lg:block' }, h('span', { class: `ct-chip ${PRIORITY[t.priority].cls}` }, icon('flag', '!text-sm'), PRIORITY[t.priority].label)),
       h('div', { class: `hidden text-xs lg:block ${due?.tone || ''}` }, due?.text || '—'),
-      h('div', { class: 'mono-timer hidden text-xs lg:block' }, `${formatSeconds(t.logged_seconds)} / ${formatMinutes(t.estimated_minutes)}`),
+      h('div', { class: 'mono-timer hidden items-center gap-1 text-xs lg:flex' }, `${formatSeconds(t.logged_seconds)} / ${formatMinutes(t.estimated_minutes)}`, trackButton(t.id)),
       h('div', { class: 'hidden lg:block' }, avatarStack(t.assignees)),
     );
   }
@@ -152,6 +153,7 @@ export function mountListView(root, scope) {
   }
 
   const off = on('task', load);
+  const offTimer = on('timer', () => !ui.loading && render());
   load();
-  return { destroy() { off(); dock.remove(); } };
+  return { destroy() { off(); offTimer(); dock.remove(); } };
 }

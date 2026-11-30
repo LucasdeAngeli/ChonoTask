@@ -3,7 +3,9 @@ namespace ChronoTask\Core;
 
 use ChronoTask\Database\Schema;
 use ChronoTask\Api\TasksController;
+use ChronoTask\Api\TimeLogsController;
 use ChronoTask\Api\WorkspaceController;
+use ChronoTask\Database\TimeLogRepository;
 use ChronoTask\Security\AuthGuard;
 use ChronoTask\Security\SecureStorage;
 
@@ -30,13 +32,14 @@ final class Plugin {
 		( new Router() )->register();
 		( new AuthGuard() )->register();
 		add_action( 'rest_api_init', array( $this, 'register_rest' ) );
+		add_action( 'chronotask_daily_cleanup', array( new TimeLogRepository(), 'close_stale' ) );
 
 		add_action( 'plugins_loaded', array( $this, 'maybe_upgrade' ) );
 		add_action( 'admin_notices', array( $this, 'vault_notice' ) );
 	}
 
 	public function register_rest(): void {
-		foreach ( array( new WorkspaceController(), new TasksController() ) as $controller ) {
+		foreach ( array( new WorkspaceController(), new TasksController(), new TimeLogsController() ) as $controller ) {
 			$controller->register_routes();
 		}
 	}

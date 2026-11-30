@@ -4,8 +4,11 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 
 ## Estado
 - [x] Núcleo: `Activator`, `Schema` (15 tabelas), `Router`, `SecureStorage`, `PermissionManager`, `Plugin`, `Helper`
-- [ ] Controllers REST (`includes/Api`) e `AuthGuard`
-- [ ] Módulos JS (`assets/js`) e CSS compilado
+- [x] `AuthGuard` (anti-brute-force no `wp-login.php`), `RestController`, `WorkspaceController`, `TasksController`
+- [x] Repositórios: Base, Task, Workspace, Audit
+- [x] SPA: shell, roteador, árvore de clientes, **Lista** com ações em massa, **Drawer** de detalhes, busca Ctrl/⌘+K, tema claro/escuro
+- [x] CSS Tailwind compilado e versionado (`assets/css/chronotask.css`)
+- [ ] Próximas etapas: Kanban, TimeLogs + cronômetro global, Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
 Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chronotask_vault_path` →
@@ -13,8 +16,24 @@ Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chrono
 (usado quando `open_basedir` bloqueia acima de ABSPATH). Todo vault recebe `.htaccess`, `web.config` e `index.php`.
 Em **Nginx** o `.htaccess` não vale: bloqueie o fallback com `location ~ /chronotask-vault- { deny all; }`.
 
+## API REST (`/wp-json/chronotask/v1`)
+`GET bootstrap` · `POST clientes|pastas` · `GET|POST tarefas` · `GET|PATCH|DELETE tarefas/{id}` · `POST tarefas/bulk` ·
+`POST tarefas/{id}/subtarefas|comentarios|dependencias` · `PATCH|DELETE subtarefas/{id}` · `POST me/theme`.
+Autenticação por cookie + `X-WP-Nonce`; permissões por capability (`ct_access`, `ct_manage_tasks`, `ct_manage_workspace`).
+Perfil **Cliente** só vê tarefas `is_client_visible=1` dos clientes listados no user meta `chronotask_client_ids`.
+
+## Login
+Usa o `wp-login.php`; o `AuthGuard` bloqueia 10 min após 3 falhas e 60 min na reincidência (até 30 min após o desbloqueio).
+
+## Front-end
+```bash
+cd chronotask && npm install && npm run build:css   # só necessário se alterar classes/tokens
+```
+
 ## Testes
 ```bash
 php tests/vault-test.php default /caminho/temporario
 php -d open_basedir=/caminho/temporario/site/public_html:$PWD tests/vault-test.php default /caminho/temporario
+php tests/authguard-test.php
+NODE_PATH=$(npm root -g) node tests/ui-smoke.mjs /tmp   # requer playwright
 ```

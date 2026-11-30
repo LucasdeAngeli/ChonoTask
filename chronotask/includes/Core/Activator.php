@@ -37,11 +37,16 @@ class Activator {
 		SecureStorage::bootstrap();
 		self::seed_default_workspace();
 
+		if ( ! wp_next_scheduled( 'chronotask_daily_cleanup' ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'chronotask_daily_cleanup' );
+		}
+
 		( new Router() )->add_rewrite_rules();
 		flush_rewrite_rules( false );
 	}
 
 	public static function deactivate(): void {
+		wp_clear_scheduled_hook( 'chronotask_daily_cleanup' );
 		flush_rewrite_rules( false );
 		// Tabelas, papéis e arquivos permanecem; remoção só via uninstall.php com flag.
 	}

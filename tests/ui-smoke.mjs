@@ -1,0 +1,95 @@
+// Teste de fumaça da SPA: servidor estático + API REST simulada em memória + Chromium (Playwright).
+// Uso: node tests/ui-smoke.mjs [pasta-de-saida-dos-screenshots]
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const root = path.resolve(import.meta.dirname, '../chronotask');
+const out = process.argv[2] || '/tmp';
+const team = [{ id: 1, name: 'Ana Souza', avatar: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }];
+let seq = 1080;
+const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task', status: 'todo', priority: 'none', start_date: null, due_date: null, estimated_minutes: 120, logged_seconds: 3600,
+  progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
+  comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
+const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>', status: 'in_progress', priority: 'urgent', due_date: '2020-01-02 00:00:00', tags: ['BlackFriday'], subtask_total: 5, subtask_done: 3 }),
+  mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
+const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
+const cfg = { version: 't', baseUrl: 'http://localhost:8099/chronotask/', restUrl: 'http://localhost:8099/wp-json/chronotask/v1/', nonce: 'n', wpAdmin: 'http://x/wp-admin/', logoutUrl: '#', theme: 'light',
+  user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, client: false } } };
+const json = (res, d, s = 200) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
+
+const server = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname.startsWith('/wp-json/chronotask/v1/')) {
+    const p = u.pathname.replace('/wp-json/chronotask/v1/', '');
+    let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
+      const b = body ? JSON.parse(body) : {};
+      if (p === 'bootstrap') return json(res, { workspace: { id: 1, name: 'Agência Horizonte' }, tree, tags: [], team });
+      if (p === 'tarefas' && req.method === 'GET') { const q = u.searchParams.get('q'); return json(res, { items: tasks.filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase())) }); }
+      if (p === 'tarefas' && req.method === 'POST') { const t = mk({ title: b.title, status: b.status || 'todo' }); tasks.push(t); return json(res, t, 201); }
+      if (p === 'me/theme') return json(res, { theme: b.theme });
+      if (p === 'tarefas/bulk') { tasks.filter((t) => b.ids.includes(t.id)).forEach((t) => Object.assign(t, b.changes)); return json(res, { affected: b.ids.length }); }
+      const m = p.match(/^tarefas\/(\d+)$/); const t = m && tasks.find((x) => x.id === +m[1]);
+      if (t && req.method === 'GET') return json(res, { ...t, timeline: [{ id: 1, user: 'Ana Souza', action: 'task_created', payload: null, at: '2026-11-30 10:00:00' }] });
+      if (t && req.method === 'PATCH') { Object.assign(t, b); return json(res, t); }
+      return json(res, { code: 'nf', message: 'x' }, 404);
+    });
+    return;
+  }
+  if (u.pathname.startsWith('/chronotask/')) {
+    return res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><head><meta charset=utf-8><link rel=stylesheet href="/assets/css/chronotask.css"></head><body class="bg-surface text-on-surface"><div id="ct-app"></div><script type="application/json" id="ct-config">${JSON.stringify(cfg)}</script><script type="module" src="/assets/js/app.js"></script></body></html>`);
+  }
+  const f = path.join(root, u.pathname);
+  if (f.startsWith(root) && fs.existsSync(f) && fs.statSync(f).isFile()) return res.writeHead(200, { 'Content-Type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/plain' }).end(fs.readFileSync(f));
+  res.writeHead(404).end();
+}).listen(8099);
+
+const errors = []; let fail = 0;
+const check = (l, c) => { console.log(`  ${c ? 'OK  ' : 'FAIL'} ${l}`); if (!c) fail++; };
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1360, height: 860 } });
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && !m.text().includes('favicon') && !m.text().includes('403') && errors.push(m.text()));
+
+await page.goto('http://localhost:8099/chronotask/');
+await page.waitForSelector('text=Briefing da campanha');
+check('shell + Minhas Tarefas renderizam', await page.locator('text=Briefing da campanha').count() === 1);
+check('árvore de clientes na sidebar', await page.locator('text=Acqua Brasil').first().isVisible());
+
+await page.click('text=Acqua Brasil'); await page.click('a[data-nav="pasta/10"]');
+await page.waitForSelector('section >> text=Em Andamento');
+check('rota /pasta/10 mostra grupos por status', (await page.locator('section').count()) >= 4);
+check('tarefa com HTML malicioso no título aparece como TEXTO', (await page.evaluate(() => window.__xss)) === undefined && await page.locator('text=<img src=x').count() >= 1);
+check('prazo vencido destacado', await page.locator('text=/Atrasada \\d+ dias/').count() >= 1);
+await page.screenshot({ path: `${out}/lista.png` });
+
+await page.click('text=Briefing da campanha');
+await page.waitForSelector('[role=dialog][aria-label="Detalhes da tarefa"]');
+await page.fill('input[aria-label="Título"]', 'Briefing atualizado');
+await page.waitForSelector('text=Salvo');
+check('auto-save do título (PATCH)', tasks.find((t) => t.title === 'Briefing atualizado') !== undefined);
+await page.screenshot({ path: `${out}/drawer.png` });
+await page.keyboard.press('Escape');
+check('ESC fecha o drawer', await page.locator('[role=dialog]').count() === 0);
+
+await page.locator('input[aria-label="Selecionar #AQ-1082"]').check();
+check('dock de ações em massa aparece', await page.locator('text=1 selecionada').count() === 1);
+
+await page.keyboard.press('Control+k');
+await page.fill('input[aria-label="Busca global"]', 'aprov');
+await page.waitForSelector('#ct-palette >> text=Aprovação final');
+check('busca global Ctrl+K encontra tarefa', true);
+await page.keyboard.press('Escape');
+
+await page.click('button[aria-label="Alternar tema"]');
+check('modo escuro alterna classe .dark', await page.evaluate(() => document.documentElement.classList.contains('dark')));
+await page.screenshot({ path: `${out}/dark.png` });
+const toasts = await page.evaluate(() => document.getElementById('ct-toasts')?.innerText || '');
+check('sem erros de JS nem toasts de erro', errors.length === 0 && !toasts);
+if (toasts) console.log('toasts:', toasts);
+if (errors.length) console.log(errors);
+await browser.close(); server.close();
+console.log(fail ? `=> ${fail} FALHA(S)` : '=> tudo certo'); process.exit(fail ? 1 : 0);

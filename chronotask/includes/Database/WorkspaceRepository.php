@@ -1,0 +1,120 @@
+<?php
+namespace ChronoTask\Database;
+
+use ChronoTask\Core\Helper;
+
+defined( 'ABSPATH' ) || exit;
+
+class WorkspaceRepository extends BaseRepository {
+
+	public const META_CLIENT_IDS = 'chronotask_client_ids'; // usuários do perfil Cliente => clientes que podem ver
+
+	public function default_workspace(): ?array {
+		return $this->row( 'SELECT id, name, slug, daily_goal_minutes, weekly_goal_minutes FROM ' . $this->t( 'workspaces' ) . ' ORDER BY id ASC LIMIT 1' );
+	}
+
+	/** @return int[]|null null = sem restrição; array = somente esses clientes (perfil Cliente) */
+	public function client_scope( int $user_id, bool $is_client ): ?array {
+		if ( ! $is_client ) {
+			return null;
+		}
+		$ids = get_user_meta( $user_id, self::META_CLIENT_IDS, true );
+		return is_array( $ids ) ? array_values( array_filter( array_map( 'intval', $ids ) ) ) : array();
+	}
+
+	/** Árvore Cliente → Pastas com contagem de tarefas abertas. */
+	public function tree( int $workspace_id, ?array $client_scope ): array {
+		if ( array() === $client_scope ) {
+			return array();
+		}
+		$args = array( $workspace_id );
+		$sql  = 'SELECT id, name, code, color_hex FROM ' . $this->t( 'clientes' ) . " WHERE workspace_id = %d AND status = 'active'";
+		if ( null !== $client_scope ) {
+			$sql   .= ' AND id IN (' . $this->in_ints( $client_scope ) . ')';
+			$args = array_merge( $args, $client_scope );
+		}
+		$clientes = $this->rows( $sql . ' ORDER BY name ASC', $args );
+		if ( ! $clientes ) {
+			return array();
+		}
+		$ids   = array_map( 'intval', array_column( $clientes, 'id' ) );
+		$extra = null !== $client_scope ? ' AND p.is_client_visible = 1' : '';
+		$pastas = $this->rows(
+			'SELECT p.id, p.cliente_id, p.name, p.icon, p.color_hex, p.campaign_status, p.is_favorite,
+				(SELECT COUNT(*) FROM ' . $this->t( 'tarefas' ) . " t WHERE t.pasta_id = p.id AND t.status <> 'done' AND t.is_archived = 0) AS open_count
+			 FROM " . $this->t( 'pastas' ) . ' p WHERE p.cliente_id IN (' . $this->in_ints( $ids ) . ")$extra ORDER BY p.position ASC, p.name ASC",
+			$ids
+		);
+		$by_client = array();
+		foreach ( $pastas as $p ) {
+			$by_client[ (int) $p['cliente_id'] ][] = array(
+				'id'         => (int) $p['id'],
+				'name'       => $p['name'],
+				'icon'       => $p['icon'],
+				'color'      => $p['color_hex'],
+				'status'     => $p['campaign_status'],
+				'favorite'   => (bool) $p['is_favorite'],
+				'open_count' => (int) $p['open_count'],
+			);
+		}
+		return array_map(
+			static fn( $c ) => array(
+				'id'     => (int) $c['id'],
+				'name'   => $c['name'],
+				'code'   => $c['code'],
+				'color'  => $c['color_hex'],
+				'pastas' => $by_client[ (int) $c['id'] ] ?? array(),
+			),
+			$clientes
+		);
+	}
+
+	public function create_cliente( int $workspace_id, string $name, string $code, string $color ): int {
+		$this->db()->insert(
+			$this->t( 'clientes' ),
+			array( 'workspace_id' => $workspace_id, 'name' => $name, 'code' => $code, 'color_hex' => $color ),
+			array( '%d', '%s', '%s', '%s' )
+		);
+		return (int) $this->db()->insert_id;
+	}
+
+	public function find_cliente( int $id ): ?array {
+		return $this->row( 'SELECT * FROM ' . $this->t( 'clientes' ) . ' WHERE id = %d', array( $id ) );
+	}
+
+	public function create_pasta( int $cliente_id, string $name, string $color ): int {
+		$this->db()->insert(
+			$this->t( 'pastas' ),
+			array( 'cliente_id' => $cliente_id, 'name' => $name, 'slug' => sanitize_title( $name ), 'color_hex' => $color ),
+			array( '%d', '%s', '%s', '%s' )
+		);
+		return (int) $this->db()->insert_id;
+	}
+
+	/** Pasta + cliente (usado para derivar workspace_id/cliente_id das tarefas). */
+	public function find_pasta( int $id ): ?array {
+		return $this->row(
+			'SELECT p.*, c.workspace_id, c.code AS cliente_code, c.name AS cliente_name, c.color_hex AS cliente_color
+			 FROM ' . $this->t( 'pastas' ) . ' p JOIN ' . $this->t( 'clientes' ) . ' c ON c.id = p.cliente_id WHERE p.id = %d',
+			array( $id )
+		);
+	}
+
+	public function tags( int $workspace_id ): array {
+		return array_map(
+			static fn( $t ) => array( 'id' => (int) $t['id'], 'name' => $t['name'], 'color' => $t['color_hex'] ),
+			$this->rows( 'SELECT id, name, color_hex FROM ' . $this->t( 'tags' ) . ' WHERE workspace_id = %d ORDER BY name ASC', array( $workspace_id ) )
+		);
+	}
+
+	/** Usuários atribuíveis (nunca devolvido a perfil Cliente — LGPD). */
+	public function team(): array {
+		$out = array();
+		foreach ( get_users( array( 'fields' => array( 'ID', 'display_name' ) ) ) as $u ) {
+			if ( user_can( $u->ID, 'ct_access' ) && ! user_can( $u->ID, 'ct_client_portal' ) ) {
+				$out[] = array( 'id' => (int) $u->ID, 'name' => $u->display_name, 'avatar' => get_avatar_url( $u->ID, array( 'size' => 48 ) ) );
+			}
+		}
+		return $out;
+	}
+}

@@ -53,11 +53,7 @@ class Router {
 		self::send_headers();
 
 		if ( ! is_user_logged_in() ) {
-			$login = CHRONOTASK_DIR . 'templates/login-split.php';
-			if ( is_readable( $login ) ) {
-				return $login;
-			}
-			// Tela Split-Screen ainda não implementada: usa o login padrão do WP e volta para cá.
+			// Login via wp-login.php (protegido pelo AuthGuard); volta para a SPA depois.
 			wp_safe_redirect( wp_login_url( self::url() ) );
 			exit;
 		}

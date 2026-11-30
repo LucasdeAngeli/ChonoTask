@@ -2,11 +2,14 @@
 namespace ChronoTask\Core;
 
 use ChronoTask\Database\Schema;
+use ChronoTask\Api\TasksController;
+use ChronoTask\Api\WorkspaceController;
+use ChronoTask\Security\AuthGuard;
 use ChronoTask\Security\SecureStorage;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Orquestrador: registra hooks. Controllers REST entram aqui na próxima etapa. */
+/** Orquestrador: registra hooks, rotas REST e proteção de login. */
 final class Plugin {
 
 	private static ?Plugin $instance = null;
@@ -25,9 +28,17 @@ final class Plugin {
 		$this->booted = true;
 
 		( new Router() )->register();
+		( new AuthGuard() )->register();
+		add_action( 'rest_api_init', array( $this, 'register_rest' ) );
 
 		add_action( 'plugins_loaded', array( $this, 'maybe_upgrade' ) );
 		add_action( 'admin_notices', array( $this, 'vault_notice' ) );
+	}
+
+	public function register_rest(): void {
+		foreach ( array( new WorkspaceController(), new TasksController() ) as $controller ) {
+			$controller->register_routes();
+		}
 	}
 
 	/** Reexecuta dbDelta quando o plugin é atualizado por FTP/Git (sem reativar). */

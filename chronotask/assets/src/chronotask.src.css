@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Tokens (RGB em canais para suportar opacidade do Tailwind). */
+:root {
+  --ct-surface: 250 248 255;
+  --ct-surface-lowest: 255 255 255;
+  --ct-surface-low: 242 243 255;
+  --ct-surface-high: 226 231 255;
+  --ct-on-surface: 19 27 46;
+  --ct-on-surface-variant: 70 69 85;
+  --ct-outline-variant: 199 196 215;
+  --ct-primary: 70 72 212;
+  --ct-on-primary: 255 255 255;
+  --ct-primary-container: 224 224 255;
+  --ct-secondary: 0 108 73;
+  --ct-secondary-container: 111 251 190;
+  --ct-tertiary: 0 98 141;
+  --ct-tertiary-container: 201 230 255;
+  --ct-error: 186 26 26;
+  --ct-error-container: 255 218 214;
+}
+.dark {
+  --ct-surface: 15 19 32;
+  --ct-surface-lowest: 10 14 26;
+  --ct-surface-low: 23 28 45;
+  --ct-surface-high: 38 44 66;
+  --ct-on-surface: 222 225 249;
+  --ct-on-surface-variant: 198 196 217;
+  --ct-outline-variant: 70 69 85;
+  --ct-primary: 96 99 238;
+  --ct-on-primary: 255 255 255;
+  --ct-primary-container: 45 46 120;
+  --ct-secondary: 111 251 190;
+  --ct-secondary-container: 0 82 55;
+  --ct-tertiary: 201 230 255;
+  --ct-tertiary-container: 0 74 107;
+  --ct-error: 255 180 171;
+  --ct-error-container: 105 0 5;
+}
+
+html, body { height: 100%; }
+body { font-family: Inter, system-ui, sans-serif; }
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal; font-style: normal; font-size: 20px; line-height: 1;
+  letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+.mono-timer { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+@layer components {
+  .ct-input { @apply w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-2 focus:ring-primary/40; }
+  .ct-btn { @apply inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50; }
+  .ct-btn-primary { @apply ct-btn bg-primary text-on-primary hover:opacity-90; }
+  .ct-btn-ghost { @apply ct-btn text-on-surface-variant hover:bg-surface-container-high; }
+  .ct-chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium; }
+  .ct-rich:empty:before { content: attr(data-placeholder); @apply text-on-surface-variant/60; }
+  .ct-rich ul { @apply list-disc pl-5; }
+  .ct-rich ol { @apply list-decimal pl-5; }
+  .ct-rich a { @apply text-primary underline; }
+}

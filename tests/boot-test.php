@@ -9,7 +9,7 @@ define( 'ABSPATH', __DIR__ . '/' );
 $GLOBALS['hooks'] = array(); $GLOBALS['routes'] = array();
 function plugin_dir_path( $f ) { return dirname( $f ) . '/'; } function plugin_dir_url( $f ) { return 'http://x/'; }
 function register_activation_hook( $f, $cb ) { $GLOBALS['hooks']['activation'] = $cb; } function register_deactivation_hook( $f, $cb ) { $GLOBALS['hooks']['deactivation'] = $cb; }
-function add_action( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['hooks'][ $h ][] = $cb; } function add_filter( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['hooks'][ $h ][] = $cb; }
+function add_action( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['hooks'][ $h ][] = $cb; } function add_filter( $h, $cb, $p = 10, $n = 1 ) { $GLOBALS['hooks'][ $h ][] = $cb; } function plugin_basename( $f ) { return basename( dirname( $f ) ) . "/" . basename( $f ); }
 function register_rest_route( $ns, $route, $args ) { $handlers = isset( $args['methods'] ) ? array( $args ) : $args; foreach ( $handlers as $h ) { $GLOBALS['routes'][] = array( 'path' => "/$ns$route", 'h' => $h ); } }
 class WP_Error { function __construct( $c = '', $m = '', $d = '' ) {} } class WP_REST_Response {} class WP_REST_Request {}
 require __DIR__ . '/../chronotask/chronotask.php';

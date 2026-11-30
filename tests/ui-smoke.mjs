@@ -503,8 +503,14 @@ await page.waitForSelector('#ct-palette >> text=Aprovação final');
 check('busca global Ctrl+K encontra tarefa', true);
 await page.keyboard.press('Escape');
 
-await page.click('button[aria-label="Alternar tema"]');
-check('modo escuro alterna classe .dark', await page.evaluate(() => document.documentElement.classList.contains('dark')));
+const themeBtn = page.locator('button[aria-pressed][title^="Mudar para o tema"]');
+const wasDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
+await themeBtn.click();
+check('botão de tema alterna a classe .dark', (await page.evaluate(() => document.documentElement.classList.contains('dark'))) === !wasDark);
+check('botão de tema atualiza rótulo e aria-pressed', (await themeBtn.getAttribute('aria-pressed')) === String(!wasDark) && /Mudar para o tema (claro|escuro)/.test(await themeBtn.getAttribute('title')));
+await themeBtn.click();
+check('botão de tema volta ao estado anterior', (await page.evaluate(() => document.documentElement.classList.contains('dark'))) === wasDark);
+await themeBtn.click();
 await page.screenshot({ path: `${out}/dark.png` });
 const toasts = await page.evaluate(() => document.querySelector('#ct-toasts .bg-error')?.innerText || '');
 check('sem erros de JS nem toasts de erro', errors.length === 0 && !toasts);

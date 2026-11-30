@@ -98,7 +98,7 @@ class Router {
 			'nonce'     => wp_create_nonce( 'wp_rest' ),
 			'wpAdmin'   => current_user_can( 'manage_options' ) ? admin_url() : '',
 			'logoutUrl' => wp_logout_url( self::url() ),
-			'theme'     => get_user_meta( $user->ID, 'chronotask_theme', true ) ?: 'light',
+			'theme'     => get_user_meta( $user->ID, 'chronotask_theme', true ) ?: '', // vazio = ainda não escolheu: segue o tema do sistema
 			'user'      => array(
 				'id'     => (int) $user->ID,
 				'name'   => $user->display_name,

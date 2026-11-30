@@ -179,13 +179,46 @@ const navItem = (path, ic, label, key = path) => h('a', { href: config.basePath 
 let sidebar;
 const closeMobileNav = () => sidebar.classList.add('-translate-x-full');
 
-function toggleTheme() {
-  const dark = !document.documentElement.classList.contains('dark');
+/* Tema: a escolha do usuário é salva no servidor; sem escolha, segue o tema do sistema operacional. */
+const isDark = () => document.documentElement.classList.contains('dark');
+let themeBtn;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function themeIcon(dark) { // sol (no escuro, leva ao claro) / lua (no claro, leva ao escuro)
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '20', height: '20', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+  const add = (tag, attrs) => { const el = document.createElementNS(SVG_NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); svg.append(el); };
+  if (dark) {
+    add('circle', { cx: 12, cy: 12, r: 4 });
+    add('path', { d: 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' });
+  } else {
+    add('path', { d: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z' });
+  }
+  return svg;
+}
+function paintThemeButton(spin = false) {
+  if (!themeBtn) return;
+  const dark = isDark();
+  const label = dark ? 'Mudar para o tema claro' : 'Mudar para o tema escuro';
+  themeBtn.title = label; themeBtn.setAttribute('aria-label', label); themeBtn.setAttribute('aria-pressed', String(dark));
+  themeBtn.replaceChildren(themeIcon(dark));
+  if (spin) themeBtn.firstChild.animate([{ transform: 'rotate(-90deg) scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+}
+function applyTheme(dark, save) {
   document.documentElement.classList.toggle('dark', dark);
-  api.post('me/theme', { theme: dark ? 'dark' : 'light' }).catch(() => {});
+  paintThemeButton(save);
+  if (save) api.post('me/theme', { theme: dark ? 'dark' : 'light' }).catch(() => {});
+}
+function toggleTheme() { applyTheme(!isDark(), true); }
+function initTheme() {
+  const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+  if (!config.theme && mq) { // nunca escolheu: segue o sistema (inclusive se ele mudar durante o uso)
+    document.documentElement.classList.toggle('dark', mq.matches);
+    mq.addEventListener?.('change', (e) => { if (!config.theme) applyTheme(e.matches, false); });
+  }
 }
 
 function buildShell() {
+  initTheme();
   sidebarTree = h('div', { class: 'space-y-1' });
   breadcrumb = h('div', { class: 'truncate text-sm' });
   main = h('main', { class: 'mx-auto w-full max-w-7xl flex-1 p-6', id: 'ct-main' });
@@ -211,11 +244,12 @@ function buildShell() {
     h('div', { class: 'ml-auto flex items-center gap-2' },
       (timerSlot = h('div')),
       config.user.caps.manage && h('button', { class: 'ct-btn-primary', onclick: () => newTask() }, icon('add', '!text-base'), h('span', { class: 'hidden sm:inline' }, 'Nova Tarefa')),
-      h('button', { class: 'ct-btn-ghost', 'aria-label': 'Alternar tema', onclick: toggleTheme }, icon('contrast')),
+      (themeBtn = h('button', { class: 'ct-btn-ghost !px-2.5', type: 'button', onclick: () => { config.theme = isDark() ? 'light' : 'dark'; toggleTheme(); } })),
       (bellSlot = h('div')),
       h('button', { class: 'rounded-full focus-visible:ring-2 focus-visible:ring-primary', title: 'Alterar foto de perfil', 'aria-label': 'Alterar foto de perfil', onclick: avatarModal }, (avatarImg = h('img', { src: config.user.avatar, alt: '', class: 'h-8 w-8 rounded-full' })))));
 
   root.append(sidebar, h('div', { class: 'flex min-h-full flex-col lg:pl-64 print:pl-0' }, header, main));
+  paintThemeButton();
 }
 
 /* ------------------------- Foto de perfil ------------------------- */

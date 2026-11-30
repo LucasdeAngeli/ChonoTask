@@ -30,6 +30,20 @@ foreach ( array(
 	'chronotask_max_upload_mb',
 	'chronotask_purge_on_uninstall',
 	'chronotask_purge_vault',
+	'chronotask_roles_version',
+	'chronotask_daily_task_goal',
 ) as $option ) {
 	delete_option( $option );
+}
+
+// Metadados de usuário (preferências, taxas, vínculos de cliente, avatar, convites, tema…).
+foreach ( array(
+	'chronotask_theme', 'chronotask_hourly_rate', 'chronotask_client_ids', 'chronotask_notif_prefs', 'chronotask_last_digest',
+	'chronotask_avatar_hash', 'chronotask_avatar_ver', 'chronotask_invited_at', 'chronotask_last_login',
+) as $meta_key ) {
+	delete_metadata( 'user', 0, $meta_key, '', true );
+}
+
+foreach ( array( 'chronotask_daily_cleanup', 'chronotask_hourly_scan', 'chronotask_daily_digest', 'chronotask_send_notification_email' ) as $hook ) {
+	wp_clear_scheduled_hook( $hook );
 }

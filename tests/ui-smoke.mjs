@@ -17,6 +17,11 @@ const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task'
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
 let ganttEdges = []; let ganttCritical = [];
+const notifReads = []; const notifPrefs = []; const notifItems = [
+  { id: 3, type: 'mention', bucket: null, task_id: 1083, task_code: '#AQ-1083', task_title: 'Aprovação final', actor: 'Bruno Lima', actor_avatar: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', snippet: 'Ana, pode revisar o texto?', created_at: new Date(Date.now() - 5 * 60000).toISOString().slice(0, 19).replace('T', ' '), read: false },
+  { id: 2, type: 'deadline', bucket: 'overdue', task_id: 1081, task_code: '#AQ-1081', task_title: 'Roteiro do vídeo', actor: null, actor_avatar: null, snippet: '', created_at: new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 19).replace('T', ' '), read: false },
+  { id: 1, type: 'assigned', bucket: null, task_id: 1082, task_code: '#AQ-1082', task_title: 'Briefing', actor: 'Carla Dias', actor_avatar: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', snippet: '', created_at: '2026-11-20 10:00:00', read: true }];
+const unreadNow = () => notifItems.filter((n) => !n.read).length;
 const attachments = []; const attachCalls = []; let attachSeq = 0; const reportQueries = [];
 const dashQueries = []; const isoNow = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
 const settingsCalls = []; const members = [{ id: 1, name: 'Ana Souza', login: 'ana', avatar: team[0].avatar, role: 'admin', client_ids: [], is_self: true, locked: true, pending: false, rate: 150 }, { id: 7, name: 'Bruno Lima', login: 'bruno', avatar: team[0].avatar, role: 'none', client_ids: [], is_self: false, locked: false, pending: false, rate: 0 }, { id: 9, name: 'Carla Dias', login: 'carla', avatar: team[0].avatar, role: 'colaborador', client_ids: [], is_self: false, locked: false, pending: true, rate: 0 }];
@@ -67,6 +72,9 @@ const server = http.createServer((req, res) => {
       if (/^tarefas\/\d+\/links$/.test(p)) { attachCalls.push({ type: 'link', ...b }); if (!/^https?:\/\//i.test(b.url || '')) return json(res, { code: 'ct_invalid_url', message: 'Informe um link http(s) válido, sem usuário/senha embutidos.' }, 422);
         attachments.push({ id: ++attachSeq, type: 'link', name: b.title || 'figma.com', mime: null, size: 0, url: b.url, user_id: 1, user: 'Ana Souza', created_at: '2026-12-01 10:05:00' }); return json(res, { id: attachSeq, attachments: [...attachments].reverse() }, 201); }
       if (/^anexos\/\d+$/.test(p) && req.method === 'DELETE') { const i = attachments.findIndex((a) => a.id === +p.split('/')[1]); if (i >= 0) attachments.splice(i, 1); attachCalls.push({ type: 'delete' }); return json(res, { attachments: [...attachments].reverse() }); }
+      if (p === 'notifications' && req.method === 'GET') return json(res, u.searchParams.get('count') ? { unread: unreadNow() } : { unread: unreadNow(), items: notifItems });
+      if (p === 'notifications/read') { notifReads.push(b); notifItems.forEach((n) => { if (b.all || (b.ids || []).includes(n.id)) n.read = true; }); return json(res, { unread: unreadNow() }); }
+      if (p === 'notifications/prefs') { if (req.method === 'POST') { notifPrefs.push(b); return json(res, b); } return json(res, { app: { mention: true, assigned: true, deadline: true }, email: { mention: false, assigned: false, digest: false } }); }
       if (p === 'reports') { reportQueries.push(Object.fromEntries(u.searchParams)); const from = u.searchParams.get('from'), to = u.searchParams.get('to');
         return json(res, { period: { from, to, days: 30 }, summary: { completed: 12, seconds: 16200, billable_seconds: 12600, billable_pct: 78, on_time: 8, late: 2, on_time_pct: 80, avg_cycle_days: 3.2, overdue_open: 4, amount: 1250.5, effective_rate: 77.2 },
           series: [{ date: from, completed: 2, seconds: 7200, billable_seconds: 3600 }, { date: to, completed: 5, seconds: 3600, billable_seconds: 3600 }],
@@ -157,7 +165,7 @@ await page.waitForSelector('text=Salvo');
 check('auto-save do título (PATCH)', tasks.find((t) => t.title === 'Briefing atualizado') !== undefined);
 await page.screenshot({ path: `${out}/drawer.png` });
 await page.keyboard.press('Escape');
-check('ESC fecha o drawer', await page.locator('[role=dialog]').count() === 0);
+check('ESC fecha o drawer', await page.locator('[role=dialog][aria-label="Detalhes da tarefa"]').count() === 0);
 
 await page.locator('input[aria-label="Selecionar #AQ-1082"]').check();
 check('dock de ações em massa aparece', await page.locator('text=1 selecionada').count() === 1);
@@ -378,6 +386,30 @@ const csvText = (await import('node:fs')).readFileSync(await rdl.path(), 'utf8')
 check('CSV começa com BOM e usa ";"', csvText.charCodeAt(0) === 0xFEFF && csvText.includes('Cliente;Concluídas'));
 check("CSV neutraliza injeção de fórmula no nome do cliente (=HYPERLINK)", csvText.includes("\"'=HYPERLINK(\"\"http://x\"\")\"") || csvText.includes("'=HYPERLINK"));
 await page.screenshot({ path: `${out}/relatorios.png`, fullPage: true });
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+
+// ---- Notificações (sino) ----
+await page.goto('http://localhost:8099/chronotask/');
+await page.waitForSelector('button[aria-label^="Notificações"]');
+check('sino mostra o contador de não lidas (2)', (await page.locator('button[aria-label^="Notificações"] span.rounded-full').innerText()) === '2' && (await page.locator('button[aria-label^="Notificações"]').getAttribute('aria-label')).includes('2 não lidas'));
+await page.click('button[aria-label^="Notificações"]');
+await page.waitForSelector('[role=dialog][aria-label="Notificações"] >> text=Bruno Lima mencionou você em #AQ-1083');
+await page.screenshot({ path: `${out}/sino.png` });
+check('menção, prazo atrasado e atribuição aparecem com texto próprio', await page.locator('text=#AQ-1081 está atrasada').count() === 1 && await page.locator('text=Carla Dias atribuiu #AQ-1082 a você').count() === 1);
+check('menção mostra o trecho do comentário e há quanto tempo', await page.locator('text=“Ana, pode revisar o texto?”').count() === 1 && await page.locator('text=há 5 min').count() === 1);
+await page.click('text=Bruno Lima mencionou você em #AQ-1083');
+await page.waitForSelector('[role=dialog][aria-label="Detalhes da tarefa"]');
+check('clicar abre a tarefa e marca como lida (POST ids)', notifReads.some((r) => (r.ids || []).includes(3)) && await page.locator('[role=dialog] >> text=#AQ-1083').count() >= 1);
+await page.keyboard.press('Escape');
+check('contador cai para 1 depois de ler', (await page.locator('button[aria-label^="Notificações"] span.rounded-full').innerText()) === '1');
+await page.click('button[aria-label^="Notificações"]'); await page.click('button:has-text("Marcar todas")'); await page.waitForTimeout(300);
+check('"Marcar todas" envia all:true e zera o contador', notifReads.some((r) => r.all === true) && await page.locator('button[aria-label^="Notificações"] span.rounded-full.hidden').count() === 1);
+await page.click('button[aria-label="Preferências de notificação"]');
+await page.waitForSelector('[role=dialog][aria-label="Preferências de notificação"]');
+await page.screenshot({ path: `${out}/notificacoes.png` });
+check('e-mail começa desligado (opt-in)', !(await page.locator('#np-email-digest').isChecked()) && !(await page.locator('#np-email-mention').isChecked()) && await page.locator('#np-app-mention').isChecked());
+await page.check('#np-email-digest'); await page.uncheck('#np-app-deadline'); await page.click('button:has-text("Salvar")'); await page.waitForTimeout(300);
+check('salvar envia as preferências (resumo diário ligado, prazos do sino desligados)', notifPrefs.length === 1 && notifPrefs[0].email.digest === true && notifPrefs[0].app.deadline === false);
 await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
 
 // ---- Anexos ----

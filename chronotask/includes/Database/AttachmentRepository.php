@@ -38,9 +38,9 @@ class AttachmentRepository extends BaseRepository {
 			$this->t( 'anexos' ),
 			array(
 				'tarefa_id' => $task_id, 'uploaded_by' => $user_id, 'attachment_type' => 'file',
-				'original_name' => $meta['original_name'], 'stored_hash' => $meta['stored_hash'], 'mime_type' => $meta['mime_type'], 'file_size' => $meta['file_size'],
+				'original_name' => $meta['original_name'], 'stored_hash' => $meta['stored_hash'], 'mime_type' => $meta['mime_type'], 'file_size' => $meta['file_size'], 'created_at' => $this->now(),
 			),
-			array( '%d', '%d', '%s', '%s', '%s', '%s', '%d' )
+			array( '%d', '%d', '%s', '%s', '%s', '%s', '%d', '%s' )
 		);
 		return (int) $this->db()->insert_id;
 	}
@@ -48,8 +48,8 @@ class AttachmentRepository extends BaseRepository {
 	public function add_link( int $task_id, int $user_id, string $url, string $title ): int {
 		$this->db()->insert(
 			$this->t( 'anexos' ),
-			array( 'tarefa_id' => $task_id, 'uploaded_by' => $user_id, 'attachment_type' => 'link', 'original_name' => $title, 'external_url' => $url ),
-			array( '%d', '%d', '%s', '%s', '%s' )
+			array( 'tarefa_id' => $task_id, 'uploaded_by' => $user_id, 'attachment_type' => 'link', 'original_name' => $title, 'external_url' => $url, 'created_at' => $this->now() ),
+			array( '%d', '%d', '%s', '%s', '%s', '%s' )
 		);
 		return (int) $this->db()->insert_id;
 	}

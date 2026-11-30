@@ -336,6 +336,7 @@ class TaskRepository extends BaseRepository {
 		}
 		$db->query( $db->prepare( 'DELETE FROM ' . $this->t( 'dependencias' ) . ' WHERE blocker_task_id = %d OR blocked_task_id = %d', $id, $id ) ); // phpcs:ignore WordPress.DB
 		( new AttachmentRepository() )->purge_for_task( $id ); // arquivos do vault não ficam órfãos
+		( new NotificationRepository() )->purge_for_task( $id );
 		// time_logs: preservados de propósito (histórico de horas/timesheet).
 		$db->delete( $this->t( 'tarefas' ), array( 'id' => $id ), array( '%d' ) );
 	}
@@ -473,8 +474,8 @@ class TaskRepository extends BaseRepository {
 		}
 		$this->db()->insert(
 			$this->t( 'comentarios' ),
-			array( 'tarefa_id' => $task_id, 'user_id' => $user_id, 'content' => $content, 'mentions_json' => $mentions ? wp_json_encode( $mentions ) : null ),
-			array( '%d', '%d', '%s', '%s' )
+			array( 'tarefa_id' => $task_id, 'user_id' => $user_id, 'content' => $content, 'mentions_json' => $mentions ? wp_json_encode( $mentions ) : null, 'created_at' => $this->now() ),
+			array( '%d', '%d', '%s', '%s', '%s' )
 		);
 		return array( 'id' => (int) $this->db()->insert_id, 'mentions' => $mentions );
 	}

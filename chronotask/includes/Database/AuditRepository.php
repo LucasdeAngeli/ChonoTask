@@ -18,8 +18,9 @@ class AuditRepository extends BaseRepository {
 				'action_type'  => substr( sanitize_key( $action ), 0, 50 ),
 				'payload_json' => $payload ? wp_json_encode( $payload ) : null,
 				'ip_hash'      => Helper::ip_hash(),
+				'created_at'   => $this->now(), // UTC: o front converte para o fuso local
 			),
-			array( '%d', '%d', '%d', '%s', '%s', '%s' )
+			array( '%d', '%d', '%d', '%s', '%s', '%s', '%s' )
 		);
 	}
 

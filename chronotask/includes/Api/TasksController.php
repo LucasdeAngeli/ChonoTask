@@ -1,6 +1,7 @@
 <?php
 namespace ChronoTask\Api;
 
+use ChronoTask\Core\Notifier;
 use ChronoTask\Database\AuditRepository;
 use ChronoTask\Database\BaseRepository;
 use ChronoTask\Database\TaskRepository;
@@ -199,6 +200,7 @@ class TasksController extends RestController {
 			return $id;
 		}
 		$this->audit->log( (int) $pasta['workspace_id'], $id, $this->user_id(), 'task_created', array( 'title' => $data['title'] ) );
+		Notifier::assigned( (int) $pasta['workspace_id'], $id, $data['assignees'] ?? array(), $this->user_id() );
 		return $this->ok( $this->tasks->get( $id, null ), 201 );
 	}
 
@@ -245,6 +247,9 @@ class TasksController extends RestController {
 		if ( isset( $diff['start_date'] ) || isset( $diff['due_date'] ) ) { // reagendamento automático das dependentes
 			$rescheduled = $this->tasks->cascade( $id );
 			$this->log_cascade( (int) $basic['workspace_id'], $rescheduled, $id );
+		}
+		if ( isset( $diff['assignees'] ) ) { // só quem acabou de ser atribuído é avisado
+			Notifier::assigned( (int) $basic['workspace_id'], $id, array_diff( (array) $diff['assignees']['to'], (array) $diff['assignees']['from'] ), $this->user_id() );
 		}
 		if ( $diff ) {
 			unset( $diff['description'], $diff['guidelines'] ); // textos longos não vão para o payload do log
@@ -313,6 +318,9 @@ class TasksController extends RestController {
 					$this->audit->log( (int) $basic['workspace_id'], $id, $this->user_id(), 'task_updated', $diff + array( 'bulk' => true ) );
 					if ( isset( $diff['due_date'] ) ) {
 						$this->log_cascade( (int) $basic['workspace_id'], $this->tasks->cascade( $id ), $id );
+					}
+					if ( isset( $diff['assignees'] ) ) {
+						Notifier::assigned( (int) $basic['workspace_id'], $id, array_diff( (array) $diff['assignees']['to'], (array) $diff['assignees']['from'] ), $this->user_id() );
 					}
 				}
 			}
@@ -408,6 +416,7 @@ class TasksController extends RestController {
 		}
 		$res = $this->tasks->add_comment( (int) $basic['id'], $this->user_id(), $content );
 		$this->audit->log( (int) $basic['workspace_id'], (int) $basic['id'], $this->user_id(), 'comment_added', array( 'mentions' => $res['mentions'] ) );
+		Notifier::mentioned( (int) $basic['workspace_id'], (int) $basic['id'], $res['mentions'], $this->user_id(), $content );
 		return $this->ok( $this->tasks->get( (int) $basic['id'], null ), 201 );
 	}
 

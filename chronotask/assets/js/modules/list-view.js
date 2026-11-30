@@ -37,6 +37,8 @@ export function avatarStack(ids, max = 3) {
 export function mountListView(root, scope) {
   const ui = { tasks: [], group: scope.groupBy || 'status', q: '', selected: new Set(), collapsed: new Set(scope.groupBy === 'due' ? ['later'] : []), loading: true };
   const canWrite = state.config.user.caps.manage;
+  const compact = !!scope.groupBy; // área estreita (dashboard): sem coluna de pasta; prioridade vira ícone ao lado do título
+  const COLS = compact ? 'lg:grid-cols-[56px_minmax(0,1fr)_110px_110px_64px]' : 'lg:grid-cols-[56px_minmax(0,1fr)_150px_110px_130px_110px_90px]';
 
   const list = h('div', { class: 'space-y-3' });
   const dock = h('div');
@@ -45,8 +47,8 @@ export function mountListView(root, scope) {
     [['status', 'Status'], ['priority', 'Prioridade'], ['due', 'Prazo']].map(([v, l]) => h('option', { value: v, selected: v === ui.group }, `Agrupar: ${l}`)));
   root.append(
     h('div', { class: 'mb-4 flex flex-wrap items-center gap-2' }, search, groupSel),
-    h('div', { class: 'hidden grid-cols-[minmax(0,1fr)_150px_110px_130px_110px_90px] gap-3 px-4 text-xs font-semibold uppercase tracking-wide text-on-surface-variant lg:grid' },
-      h('span', {}, 'Tarefa'), h('span', {}, 'Pasta / Cliente'), h('span', {}, 'Prioridade'), h('span', {}, 'Prazo'), h('span', {}, 'Horas'), h('span', {}, 'Membros')),
+    h('div', { class: `hidden gap-3 px-4 text-xs font-semibold uppercase tracking-wide text-on-surface-variant lg:grid ${COLS}` },
+      h('span'), h('span', {}, 'Tarefa'), !compact && h('span', {}, 'Pasta / Cliente'), !compact && h('span', {}, 'Prioridade'), h('span', {}, 'Prazo'), h('span', {}, 'Horas'), h('span', {}, 'Membros')),
     list, dock,
   );
 
@@ -127,7 +129,7 @@ export function mountListView(root, scope) {
   function row(t) {
     const due = dueStatus(t);
     const done = t.status === 'done';
-    return h('div', { class: `grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-3 hover:bg-surface-container-low lg:grid-cols-[auto_minmax(0,1fr)_150px_110px_130px_110px_90px] ${t.is_archived ? 'opacity-50' : ''}`,
+    return h('div', { class: `grid cursor-pointer grid-cols-[56px_minmax(0,1fr)] items-center gap-3 px-4 py-3 hover:bg-surface-container-low ${COLS} ${t.is_archived ? 'opacity-50' : ''}`,
       tabindex: '0', role: 'button', onclick: () => openTaskDrawer(t.id),
       onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openTaskDrawer(t.id); } },
       h('div', { class: 'flex items-center gap-2', onclick: (e) => e.stopPropagation() },
@@ -138,7 +140,8 @@ export function mountListView(root, scope) {
       h('div', { class: 'min-w-0' },
         h('div', { class: 'flex items-center gap-2' },
           h('span', { class: `truncate text-sm font-medium ${done ? 'line-through text-on-surface-variant' : ''}` }, t.title),
-          t.item_type === 'milestone' && icon('flag', '!text-base text-tertiary')),
+          t.item_type === 'milestone' && icon('flag', '!text-base text-tertiary'),
+          compact && t.priority !== 'none' && h('span', { class: PRIORITY[t.priority].flag, title: `Prioridade ${PRIORITY[t.priority].label}` }, icon('flag', '!text-base'))),
         h('div', { class: 'mt-0.5 flex flex-wrap items-center gap-2 text-xs text-on-surface-variant' },
           h('span', { class: 'mono-timer' }, t.code),
           t.subtask_total > 0 && h('span', { class: 'inline-flex items-center gap-0.5' }, icon('checklist', '!text-sm'), `${t.subtask_done}/${t.subtask_total}`),
@@ -146,10 +149,10 @@ export function mountListView(root, scope) {
           t.comment_count > 0 && h('span', { class: 'inline-flex items-center gap-0.5' }, icon('chat_bubble', '!text-sm'), t.comment_count),
           t.attachment_count > 0 && h('span', { class: 'inline-flex items-center gap-0.5' }, icon('attach_file', '!text-sm'), t.attachment_count),
           t.tags.map((tag) => h('span', { class: 'ct-chip bg-primary/10 text-primary' }, `#${tag}`)))),
-      h('div', { class: 'hidden items-center gap-2 text-sm lg:flex' },
+      !compact && h('div', { class: 'hidden items-center gap-2 text-sm lg:flex' },
         h('span', { class: 'h-2.5 w-2.5 shrink-0 rounded-full', style: `background:${t.cliente_color}` }),
         h('span', { class: 'truncate', title: `${t.cliente_name} / ${t.pasta_name}` }, t.pasta_name)),
-      h('div', { class: 'hidden lg:block' }, h('span', { class: `ct-chip ${PRIORITY[t.priority].cls}` }, icon('flag', '!text-sm'), PRIORITY[t.priority].label)),
+      !compact && h('div', { class: 'hidden lg:block' }, h('span', { class: `ct-chip ${PRIORITY[t.priority].cls}` }, icon('flag', '!text-sm'), PRIORITY[t.priority].label)),
       h('div', { class: `hidden text-xs lg:block ${due?.tone || ''}` }, due?.text || '—'),
       h('div', { class: 'mono-timer hidden items-center gap-1 text-xs lg:flex' }, `${formatSeconds(t.logged_seconds)} / ${formatMinutes(t.estimated_minutes)}`, trackButton(t.id)),
       h('div', { class: 'hidden lg:block' }, avatarStack(t.assignees)),

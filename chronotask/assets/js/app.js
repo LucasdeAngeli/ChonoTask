@@ -12,6 +12,7 @@ import { mountReports } from './modules/reports-view.js';
 import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
 import { mountHeaderTimer, syncTimer } from './modules/timer.js';
+import { mountBell } from './modules/notifications.js';
 
 const config = JSON.parse(document.getElementById('ct-config').textContent);
 config.basePath = new URL(config.baseUrl).pathname; // ex.: /chronotask/
@@ -21,7 +22,7 @@ setConfig(config);
 const root = document.getElementById('ct-app');
 const expanded = new Set(JSON.parse(sessionStorage.getItem('ct-expanded') || '[]'));
 let view = null;
-let main, sidebarTree, breadcrumb, timerSlot, avatarImg;
+let main, sidebarTree, breadcrumb, timerSlot, avatarImg, bellSlot;
 
 /* ------------------------------ Rotas ------------------------------ */
 const routePath = () => location.pathname.slice(config.basePath.length).replace(/\/+$/, '');
@@ -209,6 +210,7 @@ function buildShell() {
       (timerSlot = h('div')),
       config.user.caps.manage && h('button', { class: 'ct-btn-primary', onclick: () => newTask() }, icon('add', '!text-base'), h('span', { class: 'hidden sm:inline' }, 'Nova Tarefa')),
       h('button', { class: 'ct-btn-ghost', 'aria-label': 'Alternar tema', onclick: toggleTheme }, icon('contrast')),
+      (bellSlot = h('div')),
       h('button', { class: 'rounded-full focus-visible:ring-2 focus-visible:ring-primary', title: 'Alterar foto de perfil', 'aria-label': 'Alterar foto de perfil', onclick: avatarModal }, (avatarImg = h('img', { src: config.user.avatar, alt: '', class: 'h-8 w-8 rounded-full' })))));
 
   root.append(sidebar, h('div', { class: 'flex min-h-full flex-col lg:pl-64 print:pl-0' }, header, main));
@@ -271,6 +273,7 @@ window.addEventListener('popstate', route);
     setBoot(await api.get('bootstrap'));
     buildShell();
     mountHeaderTimer(timerSlot, openTaskDrawer);
+    mountBell(bellSlot, openTaskDrawer);
     await syncTimer();
     on('boot', renderTree);
     on('task', () => api.get('bootstrap').then(setBoot).catch(() => {})); // contadores da sidebar

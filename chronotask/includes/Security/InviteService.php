@@ -56,7 +56,8 @@ class InviteService {
 				return new \WP_Error( 'ct_already_member', 'Essa pessoa já faz parte do ChronoTask.', array( 'status' => 409 ) );
 			}
 			if ( ! user_can( $actor_id, PermissionManager::CAP_MANAGE_TEAM ) ) {
-				return new \WP_Error( 'ct_email_taken', 'Esse e-mail já está cadastrado no site. Peça a um administrador para liberar o acesso.', array( 'status' => 409 ) );
+				// Mensagem neutra: não confirma a quem não é administrador se o e-mail existe no site (evita enumeração de usuários).
+				return new \WP_Error( 'ct_email_taken', 'Não foi possível convidar este e-mail. Peça a um administrador para concluir o convite.', array( 'status' => 409 ) );
 			}
 			$res = PermissionManager::set_user_role( (int) $existing->ID, $role, $actor_id );
 			if ( is_wp_error( $res ) ) {

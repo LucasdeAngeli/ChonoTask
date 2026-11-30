@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       ChronoTask
  * Description:       Gestão de tarefas, projetos por cliente, timesheet, calendário e Gantt, em uma SPA isolada em /chronotask/.
- * Version:           0.1.0
+ * Version:           1.0.0-rc.1
  * Requires at least: 6.0
  * Requires PHP:      8.0
  * Text Domain:       chronotask
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CHRONOTASK_VERSION', '0.1.0' );
+define( 'CHRONOTASK_VERSION', '1.0.0-rc.1' );
 define( 'CHRONOTASK_FILE', __FILE__ );
 define( 'CHRONOTASK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CHRONOTASK_URL', plugin_dir_url( __FILE__ ) );

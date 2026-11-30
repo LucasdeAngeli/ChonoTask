@@ -13,6 +13,7 @@ const TABS = [
   ['tags', 'Tags', 'sell', () => caps().workspace],
   ['equipe', 'Equipe', 'groups', () => caps().team],
   ['armazenamento', 'Armazenamento', 'storage', () => caps().admin],
+  ['diagnostico', 'Diagnóstico', 'troubleshoot', () => caps().admin],
 ];
 
 const field = (label, control, hint) => h('label', { class: 'block text-xs font-medium text-on-surface-variant' }, h('span', { class: 'mb-1 block' }, label), control, hint && h('span', { class: 'mt-1 block font-normal' }, hint));
@@ -37,7 +38,7 @@ export function mountSettings(root, tab) {
         onclick: (e) => { e.preventDefault(); history.pushState({}, '', `${state.config.basePath}configuracoes/${key}`); window.dispatchEvent(new PopStateEvent('popstate')); } }, icon(ic, '!text-base'), label))),
     content);
 
-  const views = { workspace, clientes, tags, equipe, armazenamento };
+  const views = { workspace, clientes, tags, equipe, armazenamento, diagnostico };
   views[current[0]]().catch((e) => toast(e.message, 'error'));
 
   /* ------------------------------ Workspace ------------------------------ */
@@ -47,11 +48,14 @@ export function mountSettings(root, tab) {
     const daily = input({ type: 'number', step: '0.5', min: '0.5', max: '24', value: ws.daily_goal_minutes / 60 });
     const weekly = input({ type: 'number', step: '0.5', min: '1', max: '168', value: ws.weekly_goal_minutes / 60 });
     const taskGoal = input({ type: 'number', step: '1', min: '1', max: '100', value: ws.daily_task_goal });
+    const support = h('textarea', { class: 'ct-input', rows: 3, maxlength: 600, placeholder: 'Ex.: Dúvidas? Fale com suporte@suaagencia.com.br ou no ramal 123.', 'aria-label': 'Mensagem de suporte' }); support.value = ws.support_text || '';
     const save = h('button', { class: 'ct-btn-primary', onclick: () => saving(save, async () => {
-      await api.patch('settings/workspace', { name: name.value, daily_goal_minutes: Math.round(daily.value * 60), weekly_goal_minutes: Math.round(weekly.value * 60), daily_task_goal: Number(taskGoal.value) });
+      await api.patch('settings/workspace', { name: name.value, daily_goal_minutes: Math.round(daily.value * 60), weekly_goal_minutes: Math.round(weekly.value * 60), daily_task_goal: Number(taskGoal.value), support_text: support.value });
+      state.config.supportText = support.value;
       await refreshBoot();
     }) }, icon('save', '!text-base'), 'Salvar');
     content.append(card('Workspace', h('div', { class: 'grid max-w-3xl gap-4 sm:grid-cols-2 lg:grid-cols-4' }, field('Nome', name), field('Meta diária (horas)', daily), field('Meta semanal (horas)', weekly), field('Meta de tarefas concluídas por dia', taskGoal)),
+      h('div', { class: 'mt-4 max-w-3xl' }, field('Mensagem de suporte (aparece em Ajuda e Suporte)', support)),
       h('p', { class: 'mt-2 text-xs text-on-surface-variant' }, 'As metas alimentam os KPIs do Dashboard e o gráfico do Timesheet.'), h('div', { class: 'mt-4' }, save)));
   }
 
@@ -169,6 +173,22 @@ export function mountSettings(root, tab) {
     };
     render();
     return row;
+  }
+
+  /* ------------------------------- Diagnóstico ------------------------------- */
+  const STATUS_UI = { ok: ['check_circle', 'text-secondary'], warn: ['warning', 'text-orange-600 dark:text-orange-300'], error: ['error', 'text-error'] };
+  async function diagnostico() {
+    const { checks, summary } = await api.get('settings/health');
+    const again = h('button', { class: 'ct-btn-ghost border border-outline-variant', onclick: () => { clear(content); diagnostico().catch((e) => toast(e.message, 'error')); } }, icon('refresh', '!text-base'), 'Reexecutar');
+    const mail = h('button', { class: 'ct-btn-ghost border border-outline-variant', onclick: () => saving(mail, async () => { await api.post('settings/health/test-mail'); }, 'E-mail de teste enviado para você') }, icon('mail', '!text-base'), 'Enviar e-mail de teste');
+    content.append(card('Diagnóstico da instalação',
+      h('div', { class: 'mb-4 flex flex-wrap items-center gap-2' },
+        h('span', { class: 'ct-chip bg-secondary-container text-secondary' }, `${summary.ok} ok`), summary.warn > 0 && h('span', { class: 'ct-chip bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' }, `${summary.warn} aviso${summary.warn > 1 ? 's' : ''}`),
+        summary.error > 0 && h('span', { class: 'ct-chip bg-error-container text-error' }, `${summary.error} erro${summary.error > 1 ? 's' : ''}`), h('div', { class: 'ml-auto flex gap-2' }, mail, again)),
+      h('ul', { class: 'divide-y divide-outline-variant/40' }, checks.map((c) => h('li', { class: 'flex items-start gap-3 py-3' },
+        icon(STATUS_UI[c.status][0], `mt-0.5 ${STATUS_UI[c.status][1]}`),
+        h('div', { class: 'min-w-0 flex-1' }, h('div', { class: 'text-sm font-medium' }, c.label), h('div', { class: 'text-xs text-on-surface-variant' }, c.detail), c.hint && h('div', { class: 'mt-1 rounded-lg bg-surface-container-low px-2 py-1 text-xs' }, c.hint))))),
+      h('p', { class: 'mt-3 text-xs text-on-surface-variant' }, 'Guia completo de instalação e de cron do servidor: docs/INSTALL.md (no pacote do plugin).')));
   }
 
   /* ----------------------------- Armazenamento ----------------------------- */

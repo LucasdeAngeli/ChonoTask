@@ -27,8 +27,25 @@ class Helper {
 
 	/** Hash do IP (LGPD: nunca gravamos o IP em claro). */
 	public static function ip_hash(): string {
+		return hash_hmac( 'sha256', self::client_ip(), wp_salt( 'auth' ) );
+	}
+
+	/**
+	 * IP do cliente. Por padrão é REMOTE_ADDR. Atrás de proxy/CDN todos teriam o mesmo IP (e um atacante bloquearia
+	 * o login de todo mundo), então o administrador pode declarar no wp-config.php o cabeçalho CONFIÁVEL:
+	 *   define( 'CHRONOTASK_TRUSTED_PROXY_HEADER', 'HTTP_CF_CONNECTING_IP' );   // Cloudflare
+	 *   define( 'CHRONOTASK_TRUSTED_PROXY_HEADER', 'HTTP_X_FORWARDED_FOR' );    // só se o proxy SOBRESCREVE o cabeçalho
+	 * O cabeçalho nunca é confiado sem essa constante (senão qualquer um forjaria o IP).
+	 */
+	public static function client_ip(): string {
 		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? (string) $_SERVER['REMOTE_ADDR'] : ''; // phpcs:ignore WordPress.Security
-		return hash_hmac( 'sha256', $ip, wp_salt( 'auth' ) );
+		if ( defined( 'CHRONOTASK_TRUSTED_PROXY_HEADER' ) && is_string( CHRONOTASK_TRUSTED_PROXY_HEADER ) && preg_match( '/^HTTP_[A-Z0-9_]+$/', CHRONOTASK_TRUSTED_PROXY_HEADER ) && ! empty( $_SERVER[ CHRONOTASK_TRUSTED_PROXY_HEADER ] ) ) {
+			$cand = trim( explode( ',', (string) $_SERVER[ CHRONOTASK_TRUSTED_PROXY_HEADER ] )[0] ); // phpcs:ignore WordPress.Security
+			if ( false !== filter_var( $cand, FILTER_VALIDATE_IP ) ) {
+				return $cand;
+			}
+		}
+		return $ip;
 	}
 
 	public static function hex_color( $value, string $default = '#4648d4' ): string {

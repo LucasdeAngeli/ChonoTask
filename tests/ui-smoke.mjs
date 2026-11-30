@@ -17,7 +17,7 @@ const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task'
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
 let ganttEdges = []; let ganttCritical = [];
-const notifReads = []; const notifPrefs = []; const notifItems = [
+const healthCalls = []; const notifReads = []; const notifPrefs = []; const notifItems = [
   { id: 3, type: 'mention', bucket: null, task_id: 1083, task_code: '#AQ-1083', task_title: 'Aprovação final', actor: 'Bruno Lima', actor_avatar: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', snippet: 'Ana, pode revisar o texto?', created_at: new Date(Date.now() - 5 * 60000).toISOString().slice(0, 19).replace('T', ' '), read: false },
   { id: 2, type: 'deadline', bucket: 'overdue', task_id: 1081, task_code: '#AQ-1081', task_title: 'Roteiro do vídeo', actor: null, actor_avatar: null, snippet: '', created_at: new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 19).replace('T', ' '), read: false },
   { id: 1, type: 'assigned', bucket: null, task_id: 1082, task_code: '#AQ-1082', task_title: 'Briefing', actor: 'Carla Dias', actor_avatar: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', snippet: '', created_at: '2026-11-20 10:00:00', read: true }];
@@ -30,7 +30,7 @@ const reorders = []; const sheetQueries = []; const cellPosts = [];
 const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>', status: 'in_progress', priority: 'urgent', due_date: '2020-01-02 00:00:00', tags: ['BlackFriday'], subtask_total: 5, subtask_done: 3 }),
   mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
 const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
-const cfg = { version: 't', maxUploadMb: 1, baseUrl: 'http://localhost:8099/chronotask/', restUrl: 'http://localhost:8099/wp-json/chronotask/v1/', nonce: 'n', wpAdmin: 'http://x/wp-admin/', logoutUrl: '#', theme: 'light',
+const cfg = { version: 't', maxUploadMb: 1, supportText: 'Fale com suporte@agencia.test ou ramal 123.', baseUrl: 'http://localhost:8099/chronotask/', restUrl: 'http://localhost:8099/wp-json/chronotask/v1/', nonce: 'n', wpAdmin: 'http://x/wp-admin/', logoutUrl: '#', theme: 'light',
   user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, time: true, export: true, team: true, admin: true, client: false } } };
 const json = (res, d, s = 200) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
 
@@ -72,6 +72,11 @@ const server = http.createServer((req, res) => {
       if (/^tarefas\/\d+\/links$/.test(p)) { attachCalls.push({ type: 'link', ...b }); if (!/^https?:\/\//i.test(b.url || '')) return json(res, { code: 'ct_invalid_url', message: 'Informe um link http(s) válido, sem usuário/senha embutidos.' }, 422);
         attachments.push({ id: ++attachSeq, type: 'link', name: b.title || 'figma.com', mime: null, size: 0, url: b.url, user_id: 1, user: 'Ana Souza', created_at: '2026-12-01 10:05:00' }); return json(res, { id: attachSeq, attachments: [...attachments].reverse() }, 201); }
       if (/^anexos\/\d+$/.test(p) && req.method === 'DELETE') { const i = attachments.findIndex((a) => a.id === +p.split('/')[1]); if (i >= 0) attachments.splice(i, 1); attachCalls.push({ type: 'delete' }); return json(res, { attachments: [...attachments].reverse() }); }
+      if (p === 'settings/health') return json(res, { summary: { ok: 8, warn: 1, error: 1 }, checks: [
+        { id: 'php', label: 'Versão do PHP', status: 'ok', detail: '8.2.0', hint: '' },
+        { id: 'permalinks', label: 'Links permanentes', status: 'error', detail: 'Estrutura "Simples" ativa', hint: 'A rota /chronotask/ exige links permanentes.' },
+        { id: 'cron', label: 'Tarefas agendadas (cron)', status: 'warn', detail: 'Dependem de visitas ao site', hint: 'Use um cron de servidor.' }] });
+      if (p === 'settings/health/test-mail') { healthCalls.push('mail'); return json(res, { sent: true }); }
       if (p === 'notifications' && req.method === 'GET') return json(res, u.searchParams.get('count') ? { unread: unreadNow() } : { unread: unreadNow(), items: notifItems });
       if (p === 'notifications/read') { notifReads.push(b); notifItems.forEach((n) => { if (b.all || (b.ids || []).includes(n.id)) n.read = true; }); return json(res, { unread: unreadNow() }); }
       if (p === 'notifications/prefs') { if (req.method === 'POST') { notifPrefs.push(b); return json(res, b); } return json(res, { app: { mention: true, assigned: true, deadline: true }, email: { mention: false, assigned: false, digest: false } }); }
@@ -253,7 +258,7 @@ check('Timesheet mostra "Valor faturável" em R$ quando o servidor envia amount'
 // ---- Configurações ----
 await page.click('a[data-nav="configuracoes"]');
 await page.waitForSelector('nav[aria-label="Configurações"]');
-check('5 abas de configurações para administrador', await page.locator('nav[aria-label="Configurações"] a').count() === 5);
+check('6 abas de configurações para administrador (inclui Diagnóstico)', await page.locator('nav[aria-label="Configurações"] a').count() === 6);
 await page.getByLabel('Meta diária (horas)').fill('7.5');
 await page.click('button:has-text("Salvar")'); await page.waitForTimeout(300);
 const wsCall = settingsCalls.find((c) => c[0] === 'workspace');
@@ -444,6 +449,52 @@ check('remover anexo envia DELETE e some da lista', attachCalls.some((c) => c.ty
 await page.locator('[role=dialog] h3:has-text("Arquivos e links")').scrollIntoViewIfNeeded();
 await page.screenshot({ path: `${out}/anexos.png` });
 await page.keyboard.press('Escape'); await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+
+// ---- Diagnóstico de instalação ----
+await page.goto('http://localhost:8099/chronotask/configuracoes/workspace'); await page.waitForSelector('nav[aria-label="Configurações"]');
+check('suporte configurável: campo de mensagem no Workspace', await page.getByLabel('Mensagem de suporte').count() === 1);
+await page.click('nav[aria-label="Configurações"] a:has-text("Diagnóstico")'); await page.waitForSelector('text=Diagnóstico da instalação');
+check('diagnóstico resume ok/avisos/erros', await page.locator('text=8 ok').count() === 1 && await page.locator('text=1 aviso').count() === 1 && await page.locator('text=1 erro').count() === 1);
+check('cada problema traz a instrução de correção', await page.locator('text=A rota /chronotask/ exige links permanentes.').count() === 1 && await page.locator('text=Use um cron de servidor.').count() === 1);
+await page.click('button:has-text("Enviar e-mail de teste")'); await page.waitForTimeout(300);
+check('e-mail de teste chama POST settings/health/test-mail', healthCalls.length === 1);
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+
+// ---- Ajuda e Suporte + atalhos de teclado ----
+await page.goto('http://localhost:8099/chronotask/ajuda');
+await page.waitForSelector('h1:has-text("Ajuda e Suporte")');
+check('Ajuda abre com "Primeiros passos" expandido', await page.locator('details[open] summary:has-text("Primeiros passos")').count() === 1);
+await page.click('summary:has-text("Atalhos de teclado")');
+check('lista de atalhos reais (busca, nova tarefa, ir para…)', await page.locator('details[open] td:has-text("Nova tarefa")').count() === 1 && await page.locator('details[open] td:has-text("Ir para Minhas Tarefas")').count() === 1);
+await page.click('summary:has-text("Suporte")');
+check('mensagem de suporte configurada aparece como texto', await page.locator('text=Fale com suporte@agencia.test ou ramal 123.').count() === 1);
+await page.click('summary:has-text("Papéis e permissões")');
+check('tabela de papéis lista o Cliente sem acesso a anexos', await page.locator('details[open] tr:has-text("Baixar anexos")').count() === 1);
+await page.goto('http://localhost:8099/chronotask/');
+await page.waitForSelector('text=Concluídas hoje');
+await page.keyboard.press('?'); await page.waitForSelector('[role=dialog][aria-label="Atalhos de teclado"]');
+check('"?" abre o modal de atalhos', true);
+await page.keyboard.press('g'); await page.keyboard.press('m'); await page.waitForTimeout(250);
+check('com modal aberto, "g m" NÃO navega', page.url().endsWith('/chronotask/'));
+await page.keyboard.press('Escape');
+check('Esc fecha o modal de atalhos', await page.locator('[aria-label="Atalhos de teclado"]').count() === 0);
+await page.keyboard.press('g'); await page.keyboard.press('m'); await page.waitForURL('**/minhas-tarefas');
+check('"g" depois "m" vai para Minhas Tarefas', page.url().endsWith('/minhas-tarefas'));
+await page.keyboard.press('g'); await page.keyboard.press('t'); await page.waitForURL('**/tempo');
+check('"g" depois "t" vai para o Timesheet', page.url().endsWith('/tempo'));
+await page.keyboard.press('g'); await page.keyboard.press('r'); await page.waitForURL('**/relatorios');
+check('"g" depois "r" vai para Relatórios (permitido ao Gestor/Admin)', page.url().endsWith('/relatorios'));
+await page.click('select[aria-label="Cliente"]'); await page.keyboard.press('Escape');
+await page.locator('input[aria-label="Data inicial"]').focus(); await page.keyboard.press('g'); await page.keyboard.press('i'); await page.waitForTimeout(250);
+check('digitando em um campo, os atalhos de tecla única são ignorados', page.url().endsWith('/relatorios'));
+await page.locator('body').click({ position: { x: 5, y: 5 } });
+await page.keyboard.press('n'); await page.waitForSelector('[role=dialog]:has-text("Nova tarefa")');
+check('"n" abre Nova tarefa', true);
+await page.keyboard.press('Escape');
+await page.keyboard.press('/'); await page.waitForSelector('#ct-palette');
+check('"/" abre a busca global', true);
+await page.keyboard.press('Escape');
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
 
 await page.goto('http://localhost:8099/chronotask/minhas-tarefas'); await page.waitForSelector('text=Roteiro do vídeo');
 await page.keyboard.press('Control+k');

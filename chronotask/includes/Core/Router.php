@@ -91,6 +91,7 @@ class Router {
 		$user = wp_get_current_user();
 		return array(
 			'version'   => CHRONOTASK_VERSION,
+			'supportText' => (string) get_option( 'chronotask_support_text', '' ),
 			'maxUploadMb' => (int) round( \ChronoTask\Security\SecureStorage::max_bytes() / 1048576 ),
 			'baseUrl'   => self::url(),
 			'restUrl'   => esc_url_raw( rest_url( 'chronotask/v1/' ) ),

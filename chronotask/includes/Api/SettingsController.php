@@ -1,6 +1,7 @@
 <?php
 namespace ChronoTask\Api;
 
+use ChronoTask\Core\Health;
 use ChronoTask\Core\Helper;
 use ChronoTask\Database\AuditRepository;
 use ChronoTask\Database\WorkspaceRepository;
@@ -45,6 +46,8 @@ class SettingsController extends RestController {
 		register_rest_route( self::NS, '/team/invite', array( 'methods' => 'POST', 'callback' => array( $this, 'invite' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/team/(?P<id>\d+)/resend', array( 'methods' => 'POST', 'callback' => array( $this, 'resend' ), 'permission_callback' => $team, 'args' => $id ) );
 		register_rest_route( self::NS, '/team/(?P<id>\d+)', array( 'methods' => 'PATCH', 'callback' => array( $this, 'update_member' ), 'permission_callback' => $team, 'args' => $id ) );
+		register_rest_route( self::NS, '/settings/health', array( 'methods' => 'GET', 'callback' => array( $this, 'health' ), 'permission_callback' => $admin ) );
+		register_rest_route( self::NS, '/settings/health/test-mail', array( 'methods' => 'POST', 'callback' => array( $this, 'test_mail' ), 'permission_callback' => $admin ) );
 		register_rest_route( self::NS, '/settings/storage', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'storage' ), 'permission_callback' => $admin ),
 			array( 'methods' => 'PATCH', 'callback' => array( $this, 'update_storage' ), 'permission_callback' => $admin ),
@@ -58,7 +61,7 @@ class SettingsController extends RestController {
 	public function index(): \WP_REST_Response {
 		$ws = $this->ws->default_workspace();
 		return $this->ok( array(
-			'workspace' => array( 'id' => (int) $ws['id'], 'name' => $ws['name'], 'daily_goal_minutes' => (int) $ws['daily_goal_minutes'], 'weekly_goal_minutes' => (int) $ws['weekly_goal_minutes'], 'daily_task_goal' => (int) get_option( DashboardController::OPT_TASK_GOAL, 5 ) ),
+			'workspace' => array( 'id' => (int) $ws['id'], 'name' => $ws['name'], 'daily_goal_minutes' => (int) $ws['daily_goal_minutes'], 'weekly_goal_minutes' => (int) $ws['weekly_goal_minutes'], 'daily_task_goal' => (int) get_option( DashboardController::OPT_TASK_GOAL, 5 ), 'support_text' => (string) get_option( 'chronotask_support_text', '' ) ),
 			'clientes'  => $this->ws->admin_tree( (int) $ws['id'] ),
 			'tags'      => $this->ws->tags_with_usage( (int) $ws['id'] ),
 		) );
@@ -84,6 +87,9 @@ class SettingsController extends RestController {
 				}
 				$d[ $f ] = $v;
 			}
+		}
+		if ( isset( $b['support_text'] ) ) { // texto puro (aparece em Ajuda e Suporte); o front o exibe como texto
+			update_option( 'chronotask_support_text', mb_substr( sanitize_textarea_field( (string) $b['support_text'] ), 0, 600 ), false );
 		}
 		if ( isset( $b['daily_task_goal'] ) ) {
 			$g = (int) $b['daily_task_goal'];
@@ -330,6 +336,23 @@ class SettingsController extends RestController {
 			$this->audit->log( $this->ws_id(), null, $this->user_id(), 'team_updated', array( 'user' => $uid ) + $changes );
 		}
 		return $this->team();
+	}
+
+	/* ------------------------------ Diagnóstico ------------------------------ */
+
+	public function health(): \WP_REST_Response {
+		$checks = Health::evaluate( Health::collect() );
+		return $this->ok( array( 'checks' => $checks, 'summary' => Health::summary( $checks ) ) );
+	}
+
+	/** E-mail de teste para o próprio administrador (valida o envio de e-mails do site). */
+	public function test_mail(): \WP_REST_Response|\WP_Error {
+		if ( $err = $this->throttle( 'test_mail', 5, HOUR_IN_SECONDS ) ) {
+			return $err;
+		}
+		$user = wp_get_current_user();
+		$ok   = wp_mail( $user->user_email, 'ChronoTask — e-mail de teste', "Se você recebeu esta mensagem, o envio de e-mails do site está funcionando.\n\nConvites, avisos e o resumo diário usam o mesmo caminho." );
+		return $ok ? $this->ok( array( 'sent' => true ) ) : $this->fail( 'ct_mail_failed', 'O WordPress não conseguiu enviar o e-mail. Configure um plugin de SMTP ou verifique a função mail() da hospedagem.', 502 );
 	}
 
 	/* ------------------------------ Armazenamento ------------------------------ */

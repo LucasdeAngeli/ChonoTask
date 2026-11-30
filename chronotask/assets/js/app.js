@@ -13,6 +13,7 @@ import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
 import { mountHeaderTimer, syncTimer } from './modules/timer.js';
 import { mountBell } from './modules/notifications.js';
+import { mountHelp, openShortcutsModal } from './modules/help-view.js';
 
 const config = JSON.parse(document.getElementById('ct-config').textContent);
 config.basePath = new URL(config.baseUrl).pathname; // ex.: /chronotask/
@@ -77,9 +78,10 @@ function route() {
     if (!config.user.caps.viewAll) { main.append(h('p', { class: 'p-6 text-on-surface-variant' }, 'Os relatórios são exclusivos de gestores e administradores.')); return; }
     main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Relatórios'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Produtividade, entregas no prazo e rentabilidade.')));
     view = mountReports(main.appendChild(h('div')), {});
-  } else if (['ajuda'].includes(path)) {
-    setCrumb('ChronoTask', path);
-    main.append(h('div', { class: 'rounded-2xl bg-surface-container-lowest p-10 text-center text-on-surface-variant' }, icon('construction', '!text-4xl'), h('p', { class: 'mt-2' }, 'Este módulo será entregue nas próximas etapas.')));
+  } else if (path === 'ajuda') {
+    setCrumb('ChronoTask', 'Ajuda e Suporte');
+    main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Ajuda e Suporte'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Guia rápido, atalhos de teclado e contato.')));
+    view = mountHelp(main.appendChild(h('div')));
   } else notFound();
 
   const open = new URLSearchParams(location.search).get('tarefa');
@@ -265,6 +267,27 @@ function openPalette() {
 }
 
 document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); } });
+
+/* Atalhos de uma tecla (estilo "g depois i"): ignorados ao digitar, com modificadores ou com janela aberta. */
+const GO = { i: ['', (c) => !c.client], m: ['minhas-tarefas', (c) => !c.client], t: ['tempo', (c) => !c.client], c: ['calendario', (c) => !c.client], r: ['relatorios', (c) => c.viewAll] };
+let goPending = false;
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  const el = document.activeElement;
+  if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
+  if (document.querySelector('[role=dialog][aria-modal=true]')) return;
+  const caps = config.user.caps, k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (goPending) {
+    goPending = false;
+    const target = GO[k];
+    if (target && target[1](caps)) { e.preventDefault(); navigate(target[0]); }
+    return;
+  }
+  if (k === 'g') { goPending = true; setTimeout(() => { goPending = false; }, 1200); return; }
+  if (e.key === '?') { e.preventDefault(); openShortcutsModal(); }
+  else if (k === '/') { e.preventDefault(); openPalette(); }
+  else if (k === 'n' && caps.manage) { e.preventDefault(); newTask(); }
+});
 window.addEventListener('popstate', route);
 
 /* -------------------------------- Boot -------------------------------- */

@@ -2,7 +2,7 @@
 /**
  * Teste de integração do SecureStorage com stubs mínimos do WordPress.
  * Uso: php [-d open_basedir=...] tests/vault-test.php <cenario> <raiz-temporaria>
- * Cenários: default | constant | option | blocked-parent | stream-child (interno)
+ * Cenários: default | constant | option | blocked-parent | foreign-dir | purge | stream-child (interno)
  */
 $scenario = $argv[1] ?? 'default';
 $root     = rtrim( $argv[2] ?? sys_get_temp_dir() . '/ct-test', '/' );
@@ -41,6 +41,13 @@ switch ( $scenario ) {
 		// Um ARQUIVO no lugar do diretório: mkdir falha até para root.
 		file_put_contents( "$root/site/chronotask-vault", 'ocupado' );
 		break;
+	case 'foreign-dir':
+		// Diretório de terceiros (com arquivos): NUNCA deve ser adotado como vault.
+		mkdir( "$root/foreign", 0777, true ); file_put_contents( "$root/foreign/wp-config.php", '<?php // segredo' ); file_put_contents( "$root/foreign/.htaccess", 'Options -Indexes' );
+		update_option( S::OPT_CUSTOM_PATH, "$root/foreign" );
+		break;
+	case 'purge':
+		break;
 	case 'stream-child':
 		define( 'CHRONOTASK_VAULT_PATH', $argv[4] );
 		$hash = $argv[3];
@@ -61,7 +68,7 @@ check( 'web.config presente', is_file( $st['path'] . '/web.config' ) );
 check( 'sem arquivos-isca restantes', ! glob( $st['path'] . '/.write-test-*' ) );
 
 $restricted = (bool) ini_get( 'open_basedir' );
-$expect     = array( 'default' => 'default', 'constant' => 'constant', 'option' => 'option', 'blocked-parent' => 'fallback' );
+$expect     = array( 'default' => 'default', 'constant' => 'constant', 'option' => 'option', 'blocked-parent' => 'fallback', 'purge' => 'default', 'foreign-dir' => 'default' );
 
 if ( $restricted ) {
 	check( 'open_basedir restrito => cai no fallback', 'fallback' === $st['source'] );
@@ -74,6 +81,24 @@ if ( $restricted ) {
 	if ( 'default' === $scenario ) {
 		check( 'padrão fica FORA da web root', ! $st['web_exposed'] && ! str_starts_with( $st['path'], ABSPATH ) );
 	}
+}
+
+if ( 'foreign-dir' === $scenario ) {
+	check( 'diretório de terceiros recusado por segurança (tentativa registrada)', (bool) array_filter( $st['attempts'], fn( $a ) => 'option' === $a['source'] && ! $a['ok'] && str_contains( $a['reason'], 'não criado pelo ChronoTask' ) ) );
+	check( 'arquivos de terceiros intactos e nenhum guard criado lá', is_file( "$root/foreign/wp-config.php" ) && 'Options -Indexes' === file_get_contents( "$root/foreign/.htaccess" ) && ! is_file( "$root/foreign/.chronotask-vault" ) );
+}
+if ( 'purge' === $scenario ) {
+	$tmp = "$root/site/public_html/up.pdf"; file_put_contents( $tmp, '%PDF-1.4 x' );
+	$r = S::store( $tmp, 'a.pdf', 1 ); $shard = $st['path'] . '/' . substr( $r['stored_hash'], 0, 2 );
+	file_put_contents( $st['path'] . '/importante.txt', 'não é do ChronoTask' ); file_put_contents( $shard . '/tambem-nao.txt', 'não é do ChronoTask' ); mkdir( $st['path'] . '/pasta-estranha' ); file_put_contents( $st['path'] . '/pasta-estranha/x', 'x' );
+	S::purge();
+	check( 'purge apaga o arquivo-hash e os guard files do ChronoTask', ! file_exists( $shard . '/' . $r['stored_hash'] ) && ! file_exists( $st['path'] . '/.htaccess' ) && ! file_exists( $st['path'] . '/.chronotask-vault' ) );
+	check( 'purge NÃO apaga arquivos nem pastas de terceiros', is_file( $st['path'] . '/importante.txt' ) && is_file( $shard . '/tambem-nao.txt' ) && is_file( $st['path'] . '/pasta-estranha/x' ) );
+	check( 'a pasta com conteúdo de terceiros não é removida', is_dir( $st['path'] ) );
+	// diretório sem marcador nem .htaccess nosso: purge não faz nada
+	@mkdir( "$root/alheio", 0777, true ); file_put_contents( "$root/alheio/.htaccess", 'Options -Indexes' ); file_put_contents( "$root/alheio/a.txt", 'a' );
+	update_option( S::OPT_RESOLVED, array( 'path' => "$root/alheio" ) ); S::purge();
+	check( 'purge ignora diretório que não é do ChronoTask', is_file( "$root/alheio/a.txt" ) && is_file( "$root/alheio/.htaccess" ) );
 }
 
 if ( in_array( $scenario, array( 'default', 'constant' ), true ) ) {

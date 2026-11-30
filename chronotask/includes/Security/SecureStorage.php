@@ -37,6 +37,9 @@ final class SecureStorage {
 		. "<IfModule !mod_authz_core.c>\n\tOrder allow,deny\n\tDeny from all\n</IfModule>\n"
 		. "Options -Indexes\n";
 
+	/** Marca o diretório como criado/adotado pelo ChronoTask (só apagamos/escrevemos em diretórios nossos). */
+	private const MARKER = '.chronotask-vault';
+
 	private const INDEX_PHP = "<?php\n// Silence is golden.\n";
 
 	private const WEB_CONFIG = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration><system.webServer>"
@@ -177,6 +180,9 @@ final class SecureStorage {
 		if ( ! self::open_basedir_allows( $path ) ) {
 			return array( 'ok' => false, 'reason' => 'bloqueado por open_basedir' );
 		}
+		if ( is_dir( $path ) && ! self::is_ours( $path ) && self::has_entries( $path ) ) {
+			return array( 'ok' => false, 'reason' => 'diretório existente, não vazio e não criado pelo ChronoTask (recusado por segurança)' );
+		}
 		if ( ! self::ensure_dir( $path ) ) {
 			return array( 'ok' => false, 'reason' => 'não foi possível criar/gravar o diretório (permissões)' );
 		}
@@ -202,12 +208,31 @@ final class SecureStorage {
 		return true;
 	}
 
+	/** Diretório nosso: tem o marcador, ou o .htaccess de uma instalação anterior do ChronoTask. */
+	private static function is_ours( string $dir ): bool {
+		if ( file_exists( $dir . '/' . self::MARKER ) ) {
+			return true;
+		}
+		$ht = $dir . '/.htaccess';
+		return is_file( $ht ) && false !== strpos( (string) @file_get_contents( $ht, false, null, 0, 512 ), 'ChronoTask vault' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+	}
+
+	private static function has_entries( string $dir ): bool {
+		foreach ( (array) @scandir( $dir ) as $e ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( '.' !== $e && '..' !== $e ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static function write_guard_files( string $dir ): void {
 		$files = array(
 			'.htaccess'  => self::HTACCESS,
 			'index.php'  => self::INDEX_PHP,
 			'web.config' => self::WEB_CONFIG,
 		);
+		$files[ self::MARKER ] = 'ChronoTask vault — não apague este arquivo (ele autoriza a limpeza segura na desinstalação).' . "\n";
 		foreach ( $files as $name => $content ) {
 			$file = $dir . '/' . $name;
 			if ( ! file_exists( $file ) ) {
@@ -482,21 +507,34 @@ final class SecureStorage {
 		return self::is_valid_hash( $hash ) && is_file( self::file_path( $hash ) );
 	}
 
-	/** Remove TODO o vault (uninstall com flag). Só apaga se o diretório tiver o nosso .htaccess. */
+	/**
+	 * Remove SOMENTE o que o ChronoTask criou no vault: arquivos-hash (64 hex) em subpastas de 2 hex e os
+	 * arquivos de proteção. Nunca apaga recursivamente, nunca segue links simbólicos e ignora qualquer coisa
+	 * estranha (se o administrador apontou o vault para uma pasta errada, nada de terceiros é tocado).
+	 */
 	public static function purge(): void {
 		$resolved = get_option( self::OPT_RESOLVED );
 		$path     = is_array( $resolved ) ? (string) ( $resolved['path'] ?? '' ) : '';
-		if ( '' === $path || ! is_dir( $path ) || ! file_exists( $path . '/.htaccess' ) ) {
+		if ( '' === $path || ! is_dir( $path ) || is_link( $path ) || ! self::is_ours( $path ) ) {
 			return;
 		}
-		$it = new \RecursiveIteratorIterator(
-			new \RecursiveDirectoryIterator( $path, \FilesystemIterator::SKIP_DOTS ),
-			\RecursiveIteratorIterator::CHILD_FIRST
-		);
-		foreach ( $it as $item ) {
-			$item->isDir() && ! $item->isLink() ? @rmdir( $item->getPathname() ) : @unlink( $item->getPathname() ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		foreach ( (array) scandir( $path ) as $entry ) {
+			$full = $path . '/' . $entry;
+			if ( is_link( $full ) ) {
+				continue;
+			}
+			if ( is_dir( $full ) && preg_match( '/^[a-f0-9]{2}$/', $entry ) ) {
+				foreach ( (array) scandir( $full ) as $f ) {
+					if ( ( preg_match( '/^[a-f0-9]{64}$/', $f ) || 'index.php' === $f ) && is_file( $full . '/' . $f ) && ! is_link( $full . '/' . $f ) ) {
+						@unlink( $full . '/' . $f ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+					}
+				}
+				@rmdir( $full ); // só remove se ficou vazia // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			} elseif ( in_array( $entry, array( '.htaccess', 'index.php', 'web.config', self::MARKER ), true ) && is_file( $full ) ) {
+				@unlink( $full ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			}
 		}
-		@rmdir( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		@rmdir( $path ); // só remove se ficou vazio // phpcs:ignore WordPress.PHP.NoSilencedErrors
 	}
 
 	/* ------------------------------------------------------------------ *

@@ -2,6 +2,10 @@
 
 SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 
+## Documentação
+`chronotask/docs/INSTALL.md` (hospedagem compartilhada) · `UPGRADE.md` · `SECURITY.md` · `TESTING_CHECKLIST.md`.
+Pacote: `cd chronotask && ./tools/build-release.sh` → `dist/chronotask-<versão>.zip`.
+
 ## Estado
 - [x] Núcleo: `Activator`, `Schema` (15 tabelas), `Router`, `SecureStorage`, `PermissionManager`, `Plugin`, `Helper`
 - [x] `AuthGuard` (anti-brute-force no `wp-login.php`), `RestController`, `WorkspaceController`, `TasksController`
@@ -23,7 +27,10 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 - [x] **Relatórios** (`/relatorios`, Gestor/Administrador): período (7/30/90 dias, mês, datas livres) e cliente; KPIs (concluídas, horas, **entregas no prazo**, ciclo médio, atrasadas, valor faturável), gráficos diários, tabelas por cliente (pontualidade, aproveitamento, R$/hora) e por colaborador, **consumo do orçamento de horas** por pasta; CSV seguro e PDF. Valores em R$ só com `ct_view_rates`. Sem custo/hora cadastrado, "rentabilidade" = faturamento e aproveitamento (não há margem)
 - [x] **Anexos** no drawer: upload múltiplo (arrastar e soltar) para o vault, miniaturas, pré-visualização (imagem/PDF/MP4/TXT), **download autenticado** em `/chronotask/download/{id}` (só equipe; **Cliente nunca vê nem baixa**), links externos http(s) validados (sem credenciais embutidas, `noopener`), exclusão que apaga o arquivo do vault (inclusive ao excluir a tarefa); o hash/caminho do arquivo nunca chega ao navegador; downloads ficam no log de auditoria
 - [x] **Notificações**: sino no header com contador (polling leve + ao voltar à aba), painel com menções (com trecho), atribuições e **prazos críticos** (atrasada / vence hoje / vence amanhã, uma vez por tarefa+prazo, via cron horário); marcar como lida, marcar todas; **preferências por usuário** (sino x e-mail). E-mail é **opt-in**: aviso imediato de menção/atribuição (enviado pelo cron, fora da requisição) e **resumo diário às 07h** (só se houver algo). Ninguém é notificado das próprias ações; perfil Cliente não recebe. Tabela nova `ct_notificacoes` (16ª)
-- [ ] Próximas etapas: Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
+- [x] **Ajuda e Suporte** (`/ajuda`): guia de primeiros passos por papel, **atalhos de teclado reais** (`?`, `/`, `n`, `g` + `i/m/t/c/r`, Ctrl/⌘+K), tabela de papéis, privacidade, FAQ e mensagem de suporte configurável (Configurações → Workspace)
+- [x] **Endurecimento para produção (1.0.0-rc.1)**: revisão de segurança com 5 correções (vault: purge seguro e recusa de diretórios de terceiros; IP atrás de proxy; convite sem enumeração; horários em UTC), **Diagnóstico de instalação** (Configurações → Diagnóstico, com e-mail de teste), pacote de instalação (`tools/build-release.sh`) e documentação em `chronotask/docs/` (INSTALL, UPGRADE, SECURITY, TESTING_CHECKLIST)
+- [ ] Pendente: **validar em WordPress/MySQL reais** (roteiro em `chronotask/docs/TESTING_CHECKLIST.md`)
+- [ ] (histórico) Próximas etapas: Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
 Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chronotask_vault_path` →
@@ -64,6 +71,9 @@ php tests/avatar-test.php
 php tests/reports-test.php
 php tests/attachments-test.php
 php tests/notifier-test.php
+php tests/health-test.php
+php tests/hardening-test.php
+php tests/boot-test.php   # carrega o plugin e confere TODAS as rotas REST (callback + permissão)
 for f in chronotask/assets/js/app.js chronotask/assets/js/*/*.js; do node --experimental-default-type=module --check $f; done   # sintaxe dos módulos ES
 NODE_PATH=$(npm root -g) node tests/ui-smoke.mjs /tmp   # requer playwright
 ```

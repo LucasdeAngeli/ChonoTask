@@ -72,6 +72,8 @@ class Router {
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'X-Frame-Options: SAMEORIGIN' );
 		header( 'Referrer-Policy: same-origin' );
+		// Sem recursos de terceiros (fontes/ícones são locais). Avatares: data:, mesmo domínio e Gravatar.
+		header( "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://secure.gravatar.com https://*.gravatar.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" );
 	}
 
 	/** Dados entregues ao JS (somente do usuário autenticado; nada de taxas/segredos). */

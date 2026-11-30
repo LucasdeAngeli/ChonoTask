@@ -16,8 +16,6 @@ $theme  = Router::client_config()['theme'];
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="robots" content="noindex,nofollow">
 	<title>ChronoTask</title>
-	<link rel="preconnect" href="https://fonts.googleapis.com">
-	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&family=Material+Symbols+Outlined">
 	<link rel="stylesheet" href="<?php echo esc_url( Helper::asset_url( 'css/chronotask.css' ) ); ?>?v=<?php echo esc_attr( Helper::asset_version( 'css/chronotask.css' ) ); ?>">
 </head>
 <body class="bg-surface text-on-surface">

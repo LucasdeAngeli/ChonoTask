@@ -310,6 +310,10 @@ class TaskRepository extends BaseRepository {
 		return $diff;
 	}
 
+	public function set_position( int $id, int $position ): void {
+		$this->db()->update( $this->t( 'tarefas' ), array( 'position' => $position ), array( 'id' => $id ), array( '%d' ), array( '%d' ) );
+	}
+
 	public function delete( int $id ): void {
 		$db = $this->db();
 		foreach ( array( 'tarefa_responsaveis', 'subtarefas', 'tarefa_tags', 'comentarios' ) as $table ) {

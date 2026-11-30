@@ -33,6 +33,9 @@ class TasksController extends RestController {
 		register_rest_route( self::NS, '/tarefas/bulk', array(
 			'methods' => 'POST', 'callback' => array( $this, 'bulk' ), 'permission_callback' => $write,
 		) );
+		register_rest_route( self::NS, '/tarefas/reorder', array(
+			'methods' => 'POST', 'callback' => array( $this, 'reorder' ), 'permission_callback' => $write,
+		) );
 		register_rest_route( self::NS, '/tarefas/(?P<id>\d+)', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'show' ), 'permission_callback' => $read, 'args' => $id ),
 			array( 'methods' => 'PATCH', 'callback' => array( $this, 'update' ), 'permission_callback' => $write, 'args' => $id ),
@@ -260,6 +263,36 @@ class TasksController extends RestController {
 			$done++;
 		}
 		return $this->ok( array( 'affected' => $done ) );
+	}
+
+	/**
+	 * Drag & drop do Kanban: body { status, ids: [ordem final da coluna] }.
+	 * Cada tarefa recebe o status da coluna e a posição 1..n (mudança de status gera audit log).
+	 */
+	public function reorder( \WP_REST_Request $req ): \WP_REST_Response|\WP_Error {
+		if ( $err = $this->throttle( 'task_write' ) ) {
+			return $err;
+		}
+		$b      = $this->body( $req );
+		$status = $b['status'] ?? '';
+		$ids    = array_slice( array_values( array_unique( array_filter( array_map( 'absint', (array) ( $b['ids'] ?? array() ) ) ) ) ), 0, 500 );
+		if ( ! in_array( $status, TaskRepository::STATUSES, true ) || ! $ids ) {
+			return $this->fail( 'ct_invalid', 'Dados de reordenação inválidos.', 422 );
+		}
+		foreach ( $ids as $i => $id ) {
+			$basic = $this->tasks->basics( $id );
+			if ( ! $basic ) {
+				continue;
+			}
+			if ( $basic['status'] !== $status ) {
+				$diff = $this->tasks->update( $id, array( 'status' => $status ) );
+				if ( $diff && ! is_wp_error( $diff ) ) {
+					$this->audit->log( (int) $basic['workspace_id'], $id, $this->user_id(), 'task_updated', $diff + array( 'via' => 'kanban' ) );
+				}
+			}
+			$this->tasks->set_position( $id, $i + 1 );
+		}
+		return $this->ok( array( 'ok' => true ) );
 	}
 
 	/* --------------------------- Subtarefas ---------------------------- */

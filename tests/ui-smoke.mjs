@@ -14,6 +14,7 @@ let seq = 1080;
 const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task', status: 'todo', priority: 'none', start_date: null, due_date: null, estimated_minutes: 120, logged_seconds: 3600,
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
+const reorders = [];
 const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>', status: 'in_progress', priority: 'urgent', due_date: '2020-01-02 00:00:00', tags: ['BlackFriday'], subtask_total: 5, subtask_done: 3 }),
   mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
 const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
@@ -31,6 +32,7 @@ const server = http.createServer((req, res) => {
       if (p === 'tarefas' && req.method === 'GET') { const q = u.searchParams.get('q'); return json(res, { items: tasks.filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase())) }); }
       if (p === 'tarefas' && req.method === 'POST') { const t = mk({ title: b.title, status: b.status || 'todo' }); tasks.push(t); return json(res, t, 201); }
       if (p === 'me/theme') return json(res, { theme: b.theme });
+      if (p === 'tarefas/reorder') { reorders.push(b); b.ids.forEach((id, i) => { const t = tasks.find((x) => x.id === id); t.status = b.status; t.position = i + 1; }); return json(res, { ok: true }); }
       if (p === 'tarefas/bulk') { tasks.filter((t) => b.ids.includes(t.id)).forEach((t) => Object.assign(t, b.changes)); return json(res, { affected: b.ids.length }); }
       const m = p.match(/^tarefas\/(\d+)$/); const t = m && tasks.find((x) => x.id === +m[1]);
       if (t && req.method === 'GET') return json(res, { ...t, timeline: [{ id: 1, user: 'Ana Souza', action: 'task_created', payload: null, at: '2026-11-30 10:00:00' }] });
@@ -43,7 +45,7 @@ const server = http.createServer((req, res) => {
     return res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><head><meta charset=utf-8><link rel=stylesheet href="/assets/css/chronotask.css"></head><body class="bg-surface text-on-surface"><div id="ct-app"></div><script type="application/json" id="ct-config">${JSON.stringify(cfg)}</script><script type="module" src="/assets/js/app.js"></script></body></html>`);
   }
   const f = path.join(root, u.pathname);
-  if (f.startsWith(root) && fs.existsSync(f) && fs.statSync(f).isFile()) return res.writeHead(200, { 'Content-Type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/plain' }).end(fs.readFileSync(f));
+  if (f.startsWith(root) && fs.existsSync(f) && fs.statSync(f).isFile()) return res.writeHead(200, { 'Content-Type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : f.endsWith('.woff2') ? 'font/woff2' : 'text/plain' }).end(fs.readFileSync(f));
   res.writeHead(404).end();
 }).listen(8099);
 
@@ -51,6 +53,8 @@ const errors = []; let fail = 0;
 const check = (l, c) => { console.log(`  ${c ? 'OK  ' : 'FAIL'} ${l}`); if (!c) fail++; };
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1360, height: 860 } });
+const external = [];
+page.on('request', (r) => { if (!r.url().startsWith('http://localhost:8099') && !r.url().startsWith('data:')) external.push(r.url()); });
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && !m.text().includes('favicon') && !m.text().includes('403') && errors.push(m.text()));
 
@@ -77,6 +81,30 @@ check('ESC fecha o drawer', await page.locator('[role=dialog]').count() === 0);
 
 await page.locator('input[aria-label="Selecionar #AQ-1082"]').check();
 check('dock de ações em massa aparece', await page.locator('text=1 selecionada').count() === 1);
+
+// ---- Kanban ----
+await page.click('a:has-text("Kanban")');
+await page.waitForSelector('section[aria-label="Em Revisão"]');
+check('aba Kanban mostra 4 colunas', await page.locator('section[aria-label]').count() === 4);
+check('URL vira /pasta/10/kanban', page.url().endsWith('/pasta/10/kanban'));
+check('abas futuras ficam desabilitadas', await page.locator('[aria-disabled=true]').count() === 3);
+await page.screenshot({ path: `${out}/kanban.png` });
+const card = page.locator('article[data-id="1082"]');
+await card.dragTo(page.locator('section[aria-label="Em Revisão"] [data-status]'));
+await page.waitForFunction(() => document.querySelector('section[aria-label="Em Revisão"] article[data-id="1082"]'));
+check('drag & drop move o cartão (otimista)', await page.locator('section[aria-label="Em Revisão"] article[data-id="1082"]').count() === 1);
+await page.waitForTimeout(300);
+check('POST /reorder enviado com status=review e a ordem da coluna', reorders.length === 1 && reorders[0].status === 'review' && reorders[0].ids.includes(1082));
+await page.locator('article[data-id="1082"]').focus();
+await page.keyboard.press('Alt+ArrowRight');
+await page.waitForFunction(() => document.querySelector('section[aria-label="Concluído"] article[data-id="1082"]'));
+check('Alt+→ move para a coluna vizinha (teclado)', tasks.find((t) => t.id === 1082).status === 'done');
+await page.click('nav[aria-label="Visualizações"] a:has-text("Lista")'); await page.waitForSelector('section >> text=Concluído');
+check('voltar à Lista funciona', page.url().endsWith('/pasta/10'));
+const iconFont = await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check("20px 'Material Symbols Outlined'"); });
+check('ícones self-hosted carregam (font local)', iconFont);
+check('nenhuma requisição a domínio externo', external.length === 0);
+if (external.length) console.log(external);
 
 await page.keyboard.press('Control+k');
 await page.fill('input[aria-label="Busca global"]', 'aprov');

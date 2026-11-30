@@ -8,7 +8,9 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 - [x] Repositórios: Base, Task, Workspace, Audit
 - [x] SPA: shell, roteador, árvore de clientes, **Lista** com ações em massa, **Drawer** de detalhes, busca Ctrl/⌘+K, tema claro/escuro
 - [x] CSS Tailwind compilado e versionado (`assets/css/chronotask.css`)
-- [ ] Próximas etapas: Kanban, TimeLogs + cronômetro global, Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
+- [x] **Kanban** (drag & drop otimista, `POST tarefas/reorder`, Alt+←/→ no teclado) e abas da pasta (Lista | Kanban)
+- [x] Fontes e ícones **self-hosted** (sem Google Fonts) + CSP restritiva em `/chronotask/`
+- [ ] Próximas etapas: TimeLogs + cronômetro global, Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
 Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chronotask_vault_path` →
@@ -26,6 +28,11 @@ Perfil **Cliente** só vê tarefas `is_client_visible=1` dos clientes listados n
 Usa o `wp-login.php`; o `AuthGuard` bloqueia 10 min após 3 falhas e 60 min na reincidência (até 30 min após o desbloqueio).
 
 ## Front-end
+Fontes locais em `assets/fonts/`. Ao usar um ícone novo no JS, regenere o subset (ver cabeçalho de `tools/build-fonts.py`):
+```bash
+npm i --prefix /tmp/f @fontsource-variable/inter @fontsource-variable/plus-jakarta-sans material-symbols
+pip install fonttools brotli && python3 chronotask/tools/build-fonts.py /tmp/f/node_modules
+```
 ```bash
 cd chronotask && npm install && npm run build:css   # só necessário se alterar classes/tokens
 ```

@@ -2,6 +2,7 @@ import { h, icon, clear, debounce, toast, formModal } from './core/dom.js';
 import { api, setConfig } from './core/api.js';
 import { state, setBoot, on, emit } from './core/store.js';
 import { mountListView } from './modules/list-view.js';
+import { mountKanbanView } from './modules/kanban-view.js';
 import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
 
@@ -26,19 +27,22 @@ export function navigate(path, replace = false) {
 function route() {
   view?.destroy?.(); view = null; clear(main);
   const path = routePath();
-  const pasta = path.match(/^pasta\/(\d+)$/);
+  const m = path.match(/^(pasta\/\d+|minhas-tarefas)(?:\/(kanban))?$/);
+  const base = m ? m[1] : path;
+  const mode = m?.[2] === 'kanban' ? 'kanban' : 'lista';
+  const mount = (el, scope) => (mode === 'kanban' ? mountKanbanView(el, scope) : mountListView(el, scope));
   highlightNav();
 
-  if (pasta) {
-    const found = findPasta(Number(pasta[1]));
+  if (base.startsWith('pasta/')) {
+    const found = findPasta(Number(base.split('/')[1]));
     if (!found) return notFound();
     setCrumb(found.cliente.name, found.pasta.name);
-    main.append(pageHeader(found.pasta.name, `${found.cliente.name} · ${found.pasta.status || ''}`, found.pasta.id));
-    view = mountListView(main.appendChild(h('div')), { pastaId: found.pasta.id });
-  } else if (path === '' || path === 'minhas-tarefas') {
+    main.append(pageHeader(found.pasta.name, `${found.cliente.name} · ${found.pasta.status || ''}`, found.pasta.id, base, mode, true));
+    view = mount(main.appendChild(h('div')), { pastaId: found.pasta.id });
+  } else if (path === '' || base === 'minhas-tarefas') {
     setCrumb('Início', 'Minhas Tarefas');
-    main.append(pageHeader('Minhas Tarefas', `Olá, ${config.user.name.split(' ')[0]}! Tudo o que está atribuído a você.`));
-    view = mountListView(main.appendChild(h('div')), { assignee: 'me' });
+    main.append(pageHeader('Minhas Tarefas', `Olá, ${config.user.name.split(' ')[0]}! Tudo o que está atribuído a você.`, undefined, 'minhas-tarefas', mode, false));
+    view = mount(main.appendChild(h('div')), { assignee: 'me' });
   } else if (['calendario', 'tempo', 'relatorios', 'configuracoes', 'ajuda'].includes(path)) {
     setCrumb('ChronoTask', path);
     main.append(h('div', { class: 'rounded-2xl bg-surface-container-lowest p-10 text-center text-on-surface-variant' }, icon('construction', '!text-4xl'), h('p', { class: 'mt-2' }, 'Este módulo será entregue nas próximas etapas.')));
@@ -49,7 +53,7 @@ function route() {
 }
 
 function highlightNav() {
-  const path = routePath() || 'minhas-tarefas';
+  const path = (routePath() || 'minhas-tarefas').replace(/\/kanban$/, '');
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('bg-primary/10', a.dataset.nav === path));
 }
 
@@ -61,10 +65,23 @@ function findPasta(id) {
   return null;
 }
 
-function pageHeader(title, subtitle, pastaId) {
-  return h('div', { class: 'mb-6 flex flex-wrap items-end justify-between gap-3' },
-    h('div', {}, h('h1', { class: 'font-headline text-2xl font-extrabold' }, title), h('p', { class: 'text-sm text-on-surface-variant' }, subtitle)),
-    config.user.caps.manage && h('button', { class: 'ct-btn-primary', onclick: () => newTask(pastaId) }, icon('add', '!text-base'), 'Nova Tarefa'));
+const TABS = [['lista', 'Lista', 'list'], ['kanban', 'Kanban', 'view_kanban'], ['calendario', 'Calendário', 'calendar_month'], ['gantt', 'Linha do Tempo', 'timeline'], ['horas', 'Horas', 'schedule']];
+const READY = new Set(['lista', 'kanban']);
+
+function pageHeader(title, subtitle, pastaId, base, mode, folderTabs) {
+  const tabs = folderTabs
+    ? TABS.map(([key, label, ic]) => READY.has(key)
+      ? h('a', { href: `${config.basePath}${base}${key === 'kanban' ? '/kanban' : ''}`, class: `flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium ${mode === key ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant hover:text-on-surface'}`, 'aria-current': mode === key ? 'page' : null,
+        onclick: (e) => { e.preventDefault(); navigate(`${base}${key === 'kanban' ? '/kanban' : ''}`); } }, icon(ic, '!text-base'), label)
+      : h('span', { class: 'flex cursor-not-allowed items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm text-on-surface-variant/50', title: 'Em breve', 'aria-disabled': 'true' }, icon(ic, '!text-base'), label, h('span', { class: 'text-[10px] uppercase' }, 'em breve')))
+    : null;
+  const toggle = !folderTabs && h('div', { class: 'flex rounded-lg bg-surface-container-high p-0.5 text-sm', role: 'group', 'aria-label': 'Modo de exibição' },
+    [['lista', 'Lista', ''], ['kanban', 'Quadro', '/kanban']].map(([key, label, suffix]) => h('button', { class: `rounded-md px-3 py-1 font-medium ${mode === key ? 'bg-surface-container-lowest shadow-sm' : 'text-on-surface-variant'}`, 'aria-pressed': String(mode === key), onclick: () => navigate(base + suffix) }, label)));
+  return h('div', { class: 'mb-6' },
+    h('div', { class: 'flex flex-wrap items-end justify-between gap-3' },
+      h('div', {}, h('h1', { class: 'font-headline text-2xl font-extrabold' }, title), h('p', { class: 'text-sm text-on-surface-variant' }, subtitle)),
+      h('div', { class: 'flex items-center gap-2' }, toggle, config.user.caps.manage && h('button', { class: 'ct-btn-primary', onclick: () => newTask(pastaId) }, icon('add', '!text-base'), 'Nova Tarefa'))),
+    tabs && h('nav', { class: 'mt-4 flex gap-1 overflow-x-auto border-b border-outline-variant/50', 'aria-label': 'Visualizações' }, tabs));
 }
 
 /* --------------------------- Ações globais --------------------------- */

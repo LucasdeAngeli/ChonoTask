@@ -16,9 +16,11 @@ const iso = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
 const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task', status: 'todo', priority: 'none', start_date: null, due_date: null, estimated_minutes: 120, logged_seconds: 3600,
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
+let ganttEdges = []; let ganttCritical = [];
 const dashQueries = []; const isoNow = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
 const settingsCalls = []; const members = [{ id: 1, name: 'Ana Souza', login: 'ana', avatar: team[0].avatar, role: 'admin', client_ids: [], is_self: true, locked: true, pending: false, rate: 150 }, { id: 7, name: 'Bruno Lima', login: 'bruno', avatar: team[0].avatar, role: 'none', client_ids: [], is_self: false, locked: false, pending: false, rate: 0 }, { id: 9, name: 'Carla Dias', login: 'carla', avatar: team[0].avatar, role: 'colaborador', client_ids: [], is_self: false, locked: false, pending: true, rate: 0 }];
-const createdTasks = []; const reorders = []; const sheetQueries = []; const cellPosts = [];
+const createdTasks = []; const patches = []; const taskQueries = []; const faseCalls = []; const avatarUploads = []; let cascadeFor = null;
+const reorders = []; const sheetQueries = []; const cellPosts = [];
 const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>', status: 'in_progress', priority: 'urgent', due_date: '2020-01-02 00:00:00', tags: ['BlackFriday'], subtask_total: 5, subtask_done: 3 }),
   mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
 const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
@@ -31,9 +33,9 @@ const server = http.createServer((req, res) => {
   if (u.pathname.startsWith('/wp-json/chronotask/v1/')) {
     const p = u.pathname.replace('/wp-json/chronotask/v1/', '');
     let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
-      const b = body ? JSON.parse(body) : {};
+      let b = {}; try { b = body ? JSON.parse(body) : {}; } catch { b = {}; }
       if (p === 'bootstrap') return json(res, { workspace: { id: 1, name: 'Agência Horizonte' }, tree, tags: [], team });
-      if (p === 'tarefas' && req.method === 'GET') { const q = u.searchParams.get('q'); return json(res, { items: tasks.filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase())) }); }
+      if (p === 'tarefas' && req.method === 'GET') { taskQueries.push(Object.fromEntries(u.searchParams)); const q = u.searchParams.get('q'); return json(res, { items: tasks.filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase())) }); }
       if (p === 'tarefas' && req.method === 'POST') { createdTasks.push(b); const t = mk({ title: b.title, status: b.status || 'todo' }); tasks.push(t); return json(res, t, 201); }
       if (p === 'time/timesheet') {
         sheetQueries.push(Object.fromEntries(u.searchParams));
@@ -59,6 +61,9 @@ const server = http.createServer((req, res) => {
       if (p === 'settings/storage') return json(res, { status: { ok: false, path: '/var/www/html/wp-content/chronotask-vault-ab12', source: 'fallback', warnings: ['Usando diretório de fallback dentro de wp-content'], attempts: [{ source: 'default', path: '/var/www/chronotask-vault', ok: false, reason: 'bloqueado por open_basedir' }], checked_at: 1800000000 }, custom_path: '', constant_set: false, max_upload_mb: 50, purge_on_uninstall: false, purge_vault: false });
       if (p === 'time/cell') { cellPosts.push(b); return json(res, { ok: true }); }
       if (p === 'time/export') return json(res, { filename: 'chronotask-horas.csv', csv: '\ufeffData;Colaborador\r\n30/11/2026;Ana\r\n' });
+      if (p === 'me/avatar') { avatarUploads.push(req.headers['content-type']); return json(res, { avatar: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=' }); }
+      if (p === 'pastas/10/fases' && req.method === 'POST') { faseCalls.push(b); return json(res, { id: 3, fases: [] }, 201); }
+      if (p === 'pastas/10/gantt') { const items = tasks.filter((x) => x.pasta_id === 10 && x.gantt); return json(res, { pasta: { id: 10, name: 'Marketing Digital' }, fases: [{ id: 1, name: 'Planejamento', position: 1 }, { id: 2, name: 'Produção', position: 2 }], items, edges: ganttEdges, critical: ganttCritical }); }
       if (p === 'time/active') return json(res, { active: activeLog, server_now: iso(new Date()) });
       if (p === 'time/start') { const t = tasks.find((x) => x.id === b.task_id); activeLog = { id: ++logId, task_id: t.id, task_code: t.code, task_title: t.title, started_at: iso(new Date(Date.now() - 5000)) }; return json(res, { active: activeLog, server_now: iso(new Date()) }); }
       if (p === 'time/stop') { if (activeLog) { const t = tasks.find((x) => x.id === activeLog.task_id); t.logged_seconds += 120; timeLogs.push({ id: activeLog.id, user_id: 1, user: 'Ana Souza', description: null, started_at: activeLog.started_at, ended_at: iso(new Date()), seconds: 120, billable: true, running: false }); } activeLog = null; return json(res, { active: null, server_now: iso(new Date()) }); }
@@ -68,7 +73,7 @@ const server = http.createServer((req, res) => {
       if (p === 'tarefas/bulk') { tasks.filter((t) => b.ids.includes(t.id)).forEach((t) => Object.assign(t, b.changes)); return json(res, { affected: b.ids.length }); }
       const m = p.match(/^tarefas\/(\d+)$/); const t = m && tasks.find((x) => x.id === +m[1]);
       if (t && req.method === 'GET') return json(res, { ...t, time_logs: timeLogs, timeline: [{ id: 1, user: 'Ana Souza', action: 'task_created', payload: null, at: '2026-11-30 10:00:00' }] });
-      if (t && req.method === 'PATCH') { Object.assign(t, b); return json(res, t); }
+      if (t && req.method === 'PATCH') { patches.push({ id: t.id, ...b }); Object.assign(t, b); const resched = cascadeFor === t.id ? [{ id: 9001, code: '#AQ-9001', title: 'Dep A', start: '2026-12-20', due: '2026-12-22', from_due: '2026-12-10' }, { id: 9002, code: '#AQ-9002', title: 'Dep B', start: '2026-12-23', due: '2026-12-24', from_due: '2026-12-12' }] : []; return json(res, { ...t, rescheduled: resched }); }
       return json(res, { code: 'nf', message: 'x' }, 404);
     });
     return;
@@ -151,7 +156,7 @@ await page.click('a:has-text("Kanban")');
 await page.waitForSelector('section[aria-label="Em Revisão"]');
 check('aba Kanban mostra 4 colunas', await page.locator('section[aria-label]').count() === 4);
 check('URL vira /pasta/10/kanban', page.url().endsWith('/pasta/10/kanban'));
-check('abas futuras ficam desabilitadas', await page.locator('[aria-disabled=true]').count() === 2);
+check('todas as abas da pasta estão habilitadas', await page.locator('[aria-disabled=true]').count() === 0);
 await page.screenshot({ path: `${out}/kanban.png` });
 const card = page.locator('article[data-id="1082"]');
 await card.dragTo(page.locator('section[aria-label="Em Revisão"] [data-status]'));
@@ -262,6 +267,89 @@ check('armazenamento mostra alerta do fallback e diagnóstico', await page.locat
 await page.screenshot({ path: `${out}/config.png` });
 await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
 
+// ---- Calendário ----
+const dstr = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const safe = new Date().getDate() <= 20 ? 1 : -1; // dias vizinhos dentro do mesmo mês
+tasks.push(mk({ title: 'Campanha Black Friday', priority: 'high', start_date: `${dstr(Math.min(0, 3 * safe))} 00:00:00`, due_date: `${dstr(Math.max(0, 3 * safe))} 00:00:00`, cliente_color: '#006c49' }),
+  mk({ title: 'Entrega crítica', priority: 'urgent', due_date: `${dstr(0)} 00:00:00` }));
+const critId = tasks.at(-1).id; cascadeFor = critId;
+await page.click('a[data-nav="calendario"]');
+await page.waitForSelector('button[title^="#AQ"][data-id]');
+const mo = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][new Date().getMonth()];
+check('calendário abre no mês atual', await page.locator(`h2:has-text("${mo}")`).count() === 1);
+check('consulta usa intervalo from/to da grade visível', !!taskQueries.at(-1).from && !!taskQueries.at(-1).to && taskQueries.at(-1).from <= dstr(0) && taskQueries.at(-1).to >= dstr(0));
+const multi = page.locator('button[data-id]', { hasText: 'Campanha Black Friday' });
+const single = page.locator('button[data-id]', { hasText: 'Entrega crítica' });
+const wMulti = (await multi.first().boundingBox()).width, wSingle = (await single.first().boundingBox()).width;
+check('tarefa de vários dias vira barra que atravessa as colunas', wMulti > wSingle * 2.5);
+check('prazo crítico (urgente) recebe o ícone de alerta', await single.first().locator('text=priority_high').count() === 1);
+await page.click('button:has-text("Só minhas")'); await page.waitForTimeout(300);
+check('filtro "Só minhas" envia assignee=me', taskQueries.at(-1).assignee === 'me');
+await page.click('button:has-text("Só minhas")'); await page.waitForTimeout(200);
+const target = dstr(2 * safe);
+await single.first().dragTo(page.locator(`[data-date="${target}"]`));
+await page.waitForTimeout(400);
+check('arrastar para outro dia faz PATCH com o novo prazo (duração preservada)', patches.some((x) => x.id === critId && x.due_date === target));
+check('aviso de reagendamento automático das dependentes aparece', await page.locator('#ct-toasts >> text=/2 tarefas dependentes reagendadas/').count() >= 1);
+await page.screenshot({ path: `${out}/calendario.png` });
+cascadeFor = null;
+tasks.splice(tasks.length - 2, 2);
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+
+// ---- Gantt ----
+const base = -3;
+const g = (title, fase, a, b, extra = {}) => mk({ title, gantt: true, fase_id: fase, start_date: a == null ? null : `${dstr(base + a)} 00:00:00`, due_date: b == null ? null : `${dstr(base + b)} 00:00:00`, status: 'in_progress', ...extra });
+const G1 = g('Briefing', 1, 0, 2, { progress: 60 }), G2 = g('Roteiro', 1, 3, 6), G3 = g('Gravação', 2, 7, 9), M1 = g('Aprovação final', null, 10, 10, { item_type: 'milestone' }), U1 = g('Item sem datas', null, null, null, { status: 'todo' });
+tasks.push(G1, G2, G3, M1, U1);
+ganttEdges = [{ blocker: G1.id, blocked: G2.id, type: 'finish_to_start' }, { blocker: G2.id, blocked: G3.id, type: 'finish_to_start' }, { blocker: G3.id, blocked: M1.id, type: 'finish_to_start' }];
+ganttCritical = [G1.id, G2.id, G3.id, M1.id];
+await page.goto('http://localhost:8099/chronotask/pasta/10/gantt');
+await page.waitForSelector('[role=button][aria-label^="#AQ"]');
+check('Gantt mostra fases como grupos na lista da esquerda', await page.locator('button:has-text("Planejamento")').count() === 1 && await page.locator('button:has-text("Produção")').count() === 1 && await page.locator('text=Sem fase').count() >= 1);
+check('barras de tarefas e losango de marco renderizados', await page.locator('div[role=button][aria-label^="#AQ"]').count() === 3 && await page.locator('button[aria-label^="Marco"]').count() === 1);
+check('conectores SVG de dependência (3 arestas)', await page.locator('svg path[marker-end]').count() === 3);
+check('caminho crítico destacado em vermelho', await page.locator('div[role=button][aria-label*="Briefing"].bg-error').count() === 1);
+await page.click('button:has-text("Caminho crítico")');
+check('desligar "Caminho crítico" remove o destaque', await page.locator('div[role=button][aria-label*="Briefing"].bg-error').count() === 0);
+await page.click('button:has-text("Caminho crítico")');
+const wDay = (await page.locator('div[role=button][aria-label*="Roteiro"]').boundingBox()).width;
+await page.click('button:has-text("Semana")');
+const wWeek = (await page.locator('div[role=button][aria-label*="Roteiro"]').boundingBox()).width;
+check('zoom Semana encolhe as barras (4 dias: 128px -> 56px)', Math.round(wDay) === 128 && wWeek < wDay / 2);
+await page.click('button:has-text("Dia")');
+// arrastar a barra "Roteiro" 2 dias à frente (64px com zoom por dia)
+const bar = page.locator('div[role=button][aria-label*="Roteiro"]'); const bb = await bar.boundingBox();
+await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await page.mouse.down(); await page.mouse.move(bb.x + bb.width / 2 + 32, bb.y + bb.height / 2, { steps: 4 }); await page.mouse.move(bb.x + bb.width / 2 + 64, bb.y + bb.height / 2, { steps: 4 }); await page.mouse.up();
+await page.waitForTimeout(400);
+const pm = patches.filter((x) => x.id === G2.id).at(-1);
+check('arrastar a barra 2 dias envia start/due deslocados em +2', pm && pm.start_date === dstr(base + 5) && pm.due_date === dstr(base + 8));
+// redimensionar o fim da barra "Gravação" +1 dia
+const bar3 = page.locator('div[role=button][aria-label*="Gravação"]'); const b3 = await bar3.boundingBox();
+await page.mouse.move(b3.x + b3.width - 2, b3.y + b3.height / 2); await page.mouse.down(); await page.mouse.move(b3.x + b3.width + 30, b3.y + b3.height / 2, { steps: 5 }); await page.mouse.up();
+await page.waitForTimeout(400);
+const pr = patches.filter((x) => x.id === G3.id).at(-1);
+check('redimensionar a borda direita altera só o prazo (+1 dia)', pr && pr.due_date === dstr(base + 10) && pr.start_date === undefined);
+// duplo clique na linha sem datas agenda 1 dia
+await page.locator('div.absolute.inset-x-0.border-b').nth(7).dblclick({ position: { x: 400, y: 10 } }); await page.waitForTimeout(400);
+check('duplo clique em tarefa sem datas envia start=due (1 dia)', patches.some((x) => x.id === U1.id && x.start_date && x.start_date === x.due_date));
+await page.click('button:has-text("Nova fase")'); await page.fill('input[name=name]', 'Pós-produção'); await page.click('form >> text=Criar'); await page.waitForTimeout(300);
+check('Nova fase envia POST /pastas/10/fases', faseCalls.length === 1 && faseCalls[0].name === 'Pós-produção');
+await page.screenshot({ path: `${out}/gantt.png` });
+tasks.splice(tasks.length - 5, 5); ganttEdges = []; ganttCritical = [];
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+
+// ---- Foto de perfil ----
+await page.goto('http://localhost:8099/chronotask/');
+await page.waitForSelector('button[aria-label="Alterar foto de perfil"]');
+await page.click('button[aria-label="Alterar foto de perfil"]');
+await page.setInputFiles('input[type=file]', { name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+await page.click('button:has-text("Enviar foto")'); await page.waitForTimeout(400);
+check('upload de foto usa multipart/form-data', avatarUploads.length === 1 && avatarUploads[0].startsWith('multipart/form-data'));
+check('avatar do header é atualizado com a resposta', (await page.locator('button[aria-label="Alterar foto de perfil"] img').getAttribute('src')).startsWith('data:image/svg+xml'));
+await page.keyboard.press('Escape');
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+
+await page.goto('http://localhost:8099/chronotask/minhas-tarefas'); await page.waitForSelector('text=Roteiro do vídeo');
 await page.keyboard.press('Control+k');
 await page.fill('input[aria-label="Busca global"]', 'aprov');
 await page.waitForSelector('#ct-palette >> text=Aprovação final');

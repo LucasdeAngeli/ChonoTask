@@ -233,7 +233,7 @@ class SettingsController extends RestController {
 				'id'         => (int) $u->ID,
 				'name'       => $u->display_name,
 				'login'      => $u->user_login,
-				'avatar'     => get_avatar_url( $u->ID, array( 'size' => 48 ) ),
+				'avatar'     => \ChronoTask\Core\Avatar::url( (int) $u->ID ),
 				'role'       => $role,
 				'client_ids' => is_array( $ids ) ? array_map( 'intval', $ids ) : array(),
 				'is_self'    => (int) $u->ID === $me,

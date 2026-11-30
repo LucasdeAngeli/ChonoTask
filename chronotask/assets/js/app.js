@@ -6,6 +6,8 @@ import { mountKanbanView } from './modules/kanban-view.js';
 import { mountTimesheet } from './modules/timesheet-view.js';
 import { mountSettings } from './modules/settings-view.js';
 import { mountDashboard } from './modules/dashboard-view.js';
+import { mountCalendar } from './modules/calendar-view.js';
+import { mountGantt } from './modules/gantt-view.js';
 import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
 import { mountHeaderTimer, syncTimer } from './modules/timer.js';
@@ -18,7 +20,7 @@ setConfig(config);
 const root = document.getElementById('ct-app');
 const expanded = new Set(JSON.parse(sessionStorage.getItem('ct-expanded') || '[]'));
 let view = null;
-let main, sidebarTree, breadcrumb, timerSlot;
+let main, sidebarTree, breadcrumb, timerSlot, avatarImg;
 
 /* ------------------------------ Rotas ------------------------------ */
 const routePath = () => location.pathname.slice(config.basePath.length).replace(/\/+$/, '');
@@ -31,10 +33,10 @@ export function navigate(path, replace = false) {
 function route() {
   view?.destroy?.(); view = null; clear(main);
   const path = routePath();
-  const m = path.match(/^(pasta\/\d+|minhas-tarefas)(?:\/(kanban|horas))?$/);
+  const m = path.match(/^(pasta\/\d+|minhas-tarefas)(?:\/(kanban|horas|calendario|gantt))?$/);
   const base = m ? m[1] : path;
   const mode = m?.[2] || 'lista';
-  const mount = (el, scope) => (mode === 'kanban' ? mountKanbanView(el, scope) : mode === 'horas' ? mountTimesheet(el, scope) : mountListView(el, scope));
+  const mount = (el, scope) => ({ kanban: mountKanbanView, horas: mountTimesheet, calendario: mountCalendar, gantt: mountGantt }[mode] || mountListView)(el, scope);
   highlightNav();
 
   if (base.startsWith('pasta/')) {
@@ -64,7 +66,11 @@ function route() {
     setCrumb('ChronoTask', 'Configurações');
     main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Configurações'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Workspace, clientes, equipe e armazenamento.')));
     view = mountSettings(main.appendChild(h('div')), path.split('/')[1]);
-  } else if (['calendario', 'relatorios', 'ajuda'].includes(path)) {
+  } else if (path === 'calendario') {
+    setCrumb('Início', 'Calendário');
+    main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Calendário'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Entregas e prazos de todos os clientes.')));
+    view = mountCalendar(main.appendChild(h('div')), {});
+  } else if (['relatorios', 'ajuda'].includes(path)) {
     setCrumb('ChronoTask', path);
     main.append(h('div', { class: 'rounded-2xl bg-surface-container-lowest p-10 text-center text-on-surface-variant' }, icon('construction', '!text-4xl'), h('p', { class: 'mt-2' }, 'Este módulo será entregue nas próximas etapas.')));
   } else notFound();
@@ -74,7 +80,7 @@ function route() {
 }
 
 function highlightNav() {
-  const path = (routePath() === '' ? 'inicio' : routePath()).replace(/\/(kanban|horas)$/, '').replace(/^(configuracoes)\/\w+$/, '$1');
+  const path = (routePath() === '' ? 'inicio' : routePath()).replace(/\/(kanban|horas|calendario|gantt)$/, '').replace(/^(configuracoes)\/\w+$/, '$1');
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('bg-primary/10', a.dataset.nav === path));
 }
 
@@ -88,7 +94,7 @@ function findPasta(id) {
 
 const TABS = [['lista', 'Lista', 'list'], ['kanban', 'Kanban', 'view_kanban'], ['calendario', 'Calendário', 'calendar_month'], ['gantt', 'Linha do Tempo', 'timeline'], ['horas', 'Horas', 'schedule']];
 const tabSuffix = (key) => (key === 'lista' ? '' : `/${key}`);
-const READY = new Set(['lista', 'kanban', 'horas']);
+const READY = new Set(['lista', 'kanban', 'horas', 'calendario', 'gantt']);
 
 function pageHeader(title, subtitle, pastaId, base, mode, folderTabs) {
   const tabs = folderTabs
@@ -197,9 +203,35 @@ function buildShell() {
       (timerSlot = h('div')),
       config.user.caps.manage && h('button', { class: 'ct-btn-primary', onclick: () => newTask() }, icon('add', '!text-base'), h('span', { class: 'hidden sm:inline' }, 'Nova Tarefa')),
       h('button', { class: 'ct-btn-ghost', 'aria-label': 'Alternar tema', onclick: toggleTheme }, icon('contrast')),
-      h('img', { src: config.user.avatar, alt: config.user.name, title: config.user.name, class: 'h-8 w-8 rounded-full' })));
+      h('button', { class: 'rounded-full focus-visible:ring-2 focus-visible:ring-primary', title: 'Alterar foto de perfil', 'aria-label': 'Alterar foto de perfil', onclick: avatarModal }, (avatarImg = h('img', { src: config.user.avatar, alt: '', class: 'h-8 w-8 rounded-full' })))));
 
   root.append(sidebar, h('div', { class: 'flex min-h-full flex-col lg:pl-64 print:pl-0' }, header, main));
+}
+
+/* ------------------------- Foto de perfil ------------------------- */
+function avatarModal() {
+  const preview = h('img', { src: avatarImg.src, alt: '', class: 'h-24 w-24 rounded-full' });
+  const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', class: 'ct-input', 'aria-label': 'Escolher foto' });
+  const apply = (url) => { avatarImg.src = url; preview.src = url; config.user.avatar = url; };
+  const send = h('button', { class: 'ct-btn-primary', onclick: async () => {
+    if (!file.files[0]) return toast('Escolha uma imagem.', 'error');
+    if (file.files[0].size > 2 * 1024 * 1024) return toast('A imagem deve ter até 2 MB.', 'error');
+    send.disabled = true;
+    try { const fd = new FormData(); fd.append('avatar', file.files[0]); apply((await api.upload('me/avatar', fd)).avatar); toast('Foto atualizada'); close(); }
+    catch (e) { toast(e.message, 'error'); } finally { send.disabled = false; }
+  } }, 'Enviar foto');
+  const remove = h('button', { class: 'ct-btn-ghost border border-outline-variant', onclick: async () => {
+    try { apply((await api.del('me/avatar')).avatar); toast('Voltou para as iniciais'); } catch (e) { toast(e.message, 'error'); }
+  } }, 'Usar iniciais');
+  const overlay = h('div', { class: 'fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4', onclick: (e) => e.target === overlay && close() },
+    h('div', { class: 'w-full max-w-sm space-y-4 rounded-2xl bg-surface-container-lowest p-6 shadow-xl', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Foto de perfil' },
+      h('h2', { class: 'font-headline text-lg font-bold' }, 'Foto de perfil'),
+      h('div', { class: 'flex justify-center' }, preview), file,
+      h('p', { class: 'text-xs text-on-surface-variant' }, 'JPG, PNG ou WebP até 2 MB. A imagem é recortada em quadrado e fica guardada com segurança no servidor (nada vai para serviços externos).'),
+      h('div', { class: 'flex justify-between gap-2' }, remove, h('div', { class: 'flex gap-2' }, h('button', { class: 'ct-btn-ghost', onclick: () => close() }, 'Fechar'), send))));
+  const onKey = (e) => e.key === 'Escape' && close();
+  function close() { overlay.remove(); document.removeEventListener('keydown', onKey); }
+  document.addEventListener('keydown', onKey); document.body.append(overlay);
 }
 
 /* ----------------------- Busca global (Ctrl/⌘ + K) ----------------------- */

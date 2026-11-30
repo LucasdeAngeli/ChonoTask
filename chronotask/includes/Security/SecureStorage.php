@@ -394,9 +394,10 @@ final class SecureStorage {
 	 * Envia o arquivo ao navegador em streaming (suporta Range para vídeo).
 	 * O chamador DEVE ter validado autenticação e permissão antes.
 	 *
+	 * @param int $cache_seconds >0 permite cache privado (ex.: avatares); 0 = sem cache.
 	 * @return true|\WP_Error  Em sucesso o conteúdo já foi enviado; chame exit em seguida.
 	 */
-	public static function stream( string $hash, string $original_name, string $mime, bool $inline = false ) {
+	public static function stream( string $hash, string $original_name, string $mime, bool $inline = false, int $cache_seconds = 0 ) {
 		if ( ! self::is_valid_hash( $hash ) ) {
 			return new \WP_Error( 'ct_bad_hash', 'Identificador inválido.', array( 'status' => 400 ) );
 		}
@@ -429,7 +430,11 @@ final class SecureStorage {
 		while ( ob_get_level() > 0 ) {
 			ob_end_clean();
 		}
-		nocache_headers();
+		if ( $cache_seconds > 0 ) {
+			header( 'Cache-Control: private, max-age=' . $cache_seconds ); // só cache do navegador do usuário (nunca proxies)
+		} else {
+			nocache_headers();
+		}
 		status_header( $code );
 		header( 'Content-Type: ' . ( $safe_inline ? $mime : 'application/octet-stream' ) );
 		header( 'X-Content-Type-Options: nosniff' );

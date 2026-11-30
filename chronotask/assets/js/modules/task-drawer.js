@@ -1,6 +1,7 @@
 import { h, icon, clear, debounce, toast, formModal } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { state, emit, on } from '../core/store.js';
+import { reportRescheduled } from '../core/notify.js';
 import { isRunning, toggleTimer, canTrack, timer, elapsedSeconds, clock } from './timer.js';
 import { STATUS, STATUS_ORDER, PRIORITY, dateOnly, dueStatus, formatSeconds, formatMinutes, formatDateTime } from '../core/format.js';
 
@@ -40,6 +41,7 @@ export async function openTaskDrawer(id) {
     try {
       const upd = await api.patch(`tarefas/${id}`, changes);
       task = { ...task, ...upd, comments: task.comments, timeline: task.timeline };
+      reportRescheduled(upd);
       syncLabel.textContent = 'Salvo';
       emit('task', { type: 'updated', task: upd });
       if ('status' in changes || 'is_archived' in changes) render();
@@ -52,7 +54,7 @@ export async function openTaskDrawer(id) {
     await flush(); // não perde edição pendente ao recarregar
     try { task = await api.get(`tarefas/${id}`); render(); } catch (e) { toast(e.message, 'error'); close(); }
   }
-  const apply = (t) => { task = { ...t, timeline: task.timeline }; emit('task', { type: 'updated', task: t }); render(); };
+  const apply = (t) => { task = { ...t, timeline: task.timeline }; reportRescheduled(t); emit('task', { type: 'updated', task: t }); render(); };
 
   function field(label, control) {
     return h('label', { class: 'block text-xs font-medium text-on-surface-variant' }, h('span', { class: 'mb-1 block' }, label), control);
@@ -87,6 +89,8 @@ export async function openTaskDrawer(id) {
           Object.entries(PRIORITY).map(([k, v]) => h('option', { value: k, selected: k === task.priority }, v.label)))),
         field('Pasta', h('select', { class: 'ct-input', disabled: ro, onchange: (e) => set('pasta_id', Number(e.target.value)) },
           state.boot.tree.flatMap((c) => c.pastas.map((p) => h('option', { value: p.id, selected: p.id === task.pasta_id }, `${c.name} / ${p.name}`))))),
+        field('Fase (Gantt)', h('select', { class: 'ct-input', disabled: ro, onchange: (e) => set('fase_id', e.target.value ? Number(e.target.value) : null) },
+          h('option', { value: '' }, 'Sem fase'), (state.boot.tree.flatMap((c) => c.pastas).find((p) => p.id === task.pasta_id)?.fases || []).map((f) => h('option', { value: f.id, selected: f.id === task.fase_id }, f.name)))),
         field('Início', h('input', { type: 'date', class: 'ct-input', value: dateOnly(task.start_date), disabled: ro, onchange: (e) => set('start_date', e.target.value || null) })),
         field(`Término ${due && task.status !== 'done' ? `· ${due.text}` : ''}`, h('input', { type: 'date', class: `ct-input ${due?.tone?.includes('error') ? 'border-error' : ''}`, value: dateOnly(task.due_date), disabled: ro, onchange: (e) => set('due_date', e.target.value || null) })),
         field('Estimativa (minutos)', h('input', { type: 'number', min: 0, step: 15, class: 'ct-input', value: task.estimated_minutes, disabled: ro, onchange: (e) => set('estimated_minutes', Number(e.target.value) || 0) })),

@@ -16,6 +16,10 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 - [x] Taxas: guardadas como *snapshot* em cada apontamento; o valor só sai do servidor para quem tem `ct_view_rates` (KPI "Valor faturável" no Timesheet)
 - [x] **Dashboard de Início** (`/`): KPIs do dia (concluídas vs meta, horas vs meta com ritmo, atrasadas, prazos em 48h), stream por prazo (Atrasadas / A Fazer Hoje / Esta Semana / Backlog) com adição rápida, filtros rápidos, Lista/Quadro, mini calendário, agenda com *timebox* e marcador "Agora", donut de carga, projetos ativos e **Foco Pomodoro**
 - [x] **Convite por e-mail** com gestão por perfil: Administrador gerencia todos os papéis; **Gestor** convida/gerencia apenas Colaboradores e Clientes (cap `ct_manage_members`) e só vê quem já é do ChronoTask; link de definição de senha (nunca a senha), reenvio de convites pendentes, limite de 20 convites/hora
+- [x] **Calendário** (`/calendario` e aba da pasta): grade mensal com barras multi-dia, filtros por cliente / só minhas / concluídas, prazos críticos em vermelho, criar tarefa no dia (+) e **arrastar para reagendar**
+- [x] **Gantt** (aba *Linha do Tempo*): lista + linha do tempo, **fases**, marcos, progresso, zoom dia/semana/mês, conectores SVG (FS e SS), **caminho crítico**, arrastar/redimensionar barras, duplo clique agenda tarefa sem datas
+- [x] **Reagendamento automático** (`Core/Scheduler`): ao mudar datas, as dependentes são empurradas mantendo a duração (nunca puxa para trás; concluídas e sem datas não se movem); a resposta traz `rescheduled` e fica no histórico (`via: cascade`)
+- [x] **Avatares locais** (sem Gravatar): iniciais coloridas (SVG) ou foto enviada, reprocessada para 256×256 JPEG e guardada no vault, servida por `/chronotask/avatar/{id}` (autenticada)
 - [ ] Próximas etapas: Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
@@ -25,7 +29,7 @@ Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chrono
 Em **Nginx** o `.htaccess` não vale: bloqueie o fallback com `location ~ /chronotask-vault- { deny all; }`.
 
 ## API REST (`/wp-json/chronotask/v1`)
-`GET bootstrap` · `POST clientes|pastas` · `GET dashboard` · `POST team/invite` · `POST team/{id}/resend` · `GET settings` · `PATCH settings/workspace|storage` · `PATCH clientes|pastas/{id}` · `POST|PATCH|DELETE tags` · `GET team` · `PATCH team/{id}` ·
+`GET bootstrap` · `POST clientes|pastas` · `GET pastas/{id}/gantt` · `POST pastas/{id}/fases` · `PATCH|DELETE fases/{id}` · `POST|DELETE me/avatar` · `GET dashboard` · `POST team/invite` · `POST team/{id}/resend` · `GET settings` · `PATCH settings/workspace|storage` · `PATCH clientes|pastas/{id}` · `POST|PATCH|DELETE tags` · `GET team` · `PATCH team/{id}` ·
 `GET|POST tarefas` · `GET|PATCH|DELETE tarefas/{id}` · `POST tarefas/bulk` ·
 `POST tarefas/reorder` · `GET time/active|timesheet|export` · `POST time/start|stop|manual|cell` · `DELETE time/{id}` ·
 `POST tarefas/{id}/subtarefas|comentarios|dependencias` · `PATCH|DELETE subtarefas/{id}` · `POST me/theme`.
@@ -52,5 +56,7 @@ php -d open_basedir=/caminho/temporario/site/public_html:$PWD tests/vault-test.p
 php tests/authguard-test.php
 php tests/timesheet-test.php
 php tests/team-test.php
+php tests/scheduler-test.php
+php tests/avatar-test.php
 NODE_PATH=$(npm root -g) node tests/ui-smoke.mjs /tmp   # requer playwright
 ```

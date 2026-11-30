@@ -1,6 +1,7 @@
 <?php
 namespace ChronoTask\Api;
 
+use ChronoTask\Core\Avatar;
 use ChronoTask\Core\Helper;
 use ChronoTask\Database\AuditRepository;
 use ChronoTask\Database\WorkspaceRepository;
@@ -25,6 +26,10 @@ class WorkspaceController extends RestController {
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'create_pasta' ),
 			'permission_callback' => $this->can( PermissionManager::CAP_MANAGE_WS ),
+		) );
+		register_rest_route( self::NS, '/me/avatar', array(
+			array( 'methods' => 'POST', 'callback' => array( $this, 'upload_avatar' ), 'permission_callback' => $this->can( PermissionManager::CAP_ACCESS ) ),
+			array( 'methods' => 'DELETE', 'callback' => array( $this, 'remove_avatar' ), 'permission_callback' => $this->can( PermissionManager::CAP_ACCESS ) ),
 		) );
 		register_rest_route( self::NS, '/me/theme', array(
 			'methods'             => 'POST',
@@ -93,6 +98,20 @@ class WorkspaceController extends RestController {
 		$id = $repo->create_pasta( (int) $cli['id'], $name, Helper::hex_color( $b['color'] ?? '', $cli['color_hex'] ) );
 		( new AuditRepository() )->log( (int) $cli['workspace_id'], null, $this->user_id(), 'pasta_created', array( 'id' => $id, 'name' => $name ) );
 		return $this->ok( array( 'id' => $id ), 201 );
+	}
+
+	public function upload_avatar( \WP_REST_Request $req ): \WP_REST_Response|\WP_Error {
+		if ( $err = $this->throttle( 'avatar', 10 ) ) {
+			return $err;
+		}
+		$files = $req->get_file_params();
+		$res   = Avatar::save_upload( $this->user_id(), (array) ( $files['avatar'] ?? array() ) );
+		return is_wp_error( $res ) ? $res : $this->ok( array( 'avatar' => Avatar::url( $this->user_id() ) ) );
+	}
+
+	public function remove_avatar(): \WP_REST_Response {
+		Avatar::remove( $this->user_id() );
+		return $this->ok( array( 'avatar' => Avatar::url( $this->user_id() ) ) );
 	}
 
 	public function set_theme( \WP_REST_Request $req ): \WP_REST_Response {

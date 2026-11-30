@@ -45,9 +45,17 @@ class WorkspaceRepository extends BaseRepository {
 			 FROM " . $this->t( 'pastas' ) . ' p WHERE p.cliente_id IN (' . $this->in_ints( $ids ) . ")$extra ORDER BY p.position ASC, p.name ASC",
 			$ids
 		);
+		$fases = array();
+		if ( $pastas ) {
+			$pids = array_map( 'intval', array_column( $pastas, 'id' ) );
+			foreach ( $this->rows( 'SELECT id, pasta_id, name FROM ' . $this->t( 'fases' ) . ' WHERE pasta_id IN (' . $this->in_ints( $pids ) . ') ORDER BY position ASC, id ASC', $pids ) as $f ) {
+				$fases[ (int) $f['pasta_id'] ][] = array( 'id' => (int) $f['id'], 'name' => $f['name'] );
+			}
+		}
 		$by_client = array();
 		foreach ( $pastas as $p ) {
 			$by_client[ (int) $p['cliente_id'] ][] = array(
+				'fases'      => $fases[ (int) $p['id'] ] ?? array(),
 				'id'         => (int) $p['id'],
 				'name'       => $p['name'],
 				'icon'       => $p['icon'],
@@ -112,7 +120,7 @@ class WorkspaceRepository extends BaseRepository {
 		$out = array();
 		foreach ( get_users( array( 'fields' => array( 'ID', 'display_name' ) ) ) as $u ) {
 			if ( user_can( $u->ID, 'ct_access' ) && ! user_can( $u->ID, 'ct_client_portal' ) ) {
-				$out[] = array( 'id' => (int) $u->ID, 'name' => $u->display_name, 'avatar' => get_avatar_url( $u->ID, array( 'size' => 48 ) ) );
+				$out[] = array( 'id' => (int) $u->ID, 'name' => $u->display_name, 'avatar' => \ChronoTask\Core\Avatar::url( (int) $u->ID ) );
 			}
 		}
 		return $out;
@@ -190,5 +198,40 @@ class WorkspaceRepository extends BaseRepository {
 				array( $workspace_id )
 			)
 		);
+	}
+
+	/* ------------------------------ Fases (Gantt) ------------------------------ */
+
+	public function find_fase( int $id ): ?array {
+		return $this->row( 'SELECT * FROM ' . $this->t( 'fases' ) . ' WHERE id = %d', array( $id ) );
+	}
+
+	public function fases_of( int $pasta_id ): array {
+		return array_map(
+			static fn( $f ) => array( 'id' => (int) $f['id'], 'name' => $f['name'], 'position' => (int) $f['position'] ),
+			$this->rows( 'SELECT id, name, position FROM ' . $this->t( 'fases' ) . ' WHERE pasta_id = %d ORDER BY position ASC, id ASC', array( $pasta_id ) )
+		);
+	}
+
+	public function create_fase( int $pasta_id, string $name ): int {
+		$pos = (int) $this->var( 'SELECT COALESCE(MAX(position), 0) + 1 FROM ' . $this->t( 'fases' ) . ' WHERE pasta_id = %d', array( $pasta_id ) );
+		$this->db()->insert( $this->t( 'fases' ), array( 'pasta_id' => $pasta_id, 'name' => $name, 'position' => $pos ), array( '%d', '%s', '%d' ) );
+		return (int) $this->db()->insert_id;
+	}
+
+	public function update_fase( int $id, string $name, ?int $position ): void {
+		$d = array( 'name' => $name );
+		$f = array( '%s' );
+		if ( null !== $position ) {
+			$d['position'] = $position;
+			$f[]           = '%d';
+		}
+		$this->db()->update( $this->t( 'fases' ), $d, array( 'id' => $id ), $f, array( '%d' ) );
+	}
+
+	/** Remove a fase; as tarefas ficam "sem fase". */
+	public function delete_fase( int $id ): void {
+		$this->db()->update( $this->t( 'tarefas' ), array( 'fase_id' => null ), array( 'fase_id' => $id ), array( '%d' ), array( '%d' ) );
+		$this->db()->delete( $this->t( 'fases' ), array( 'id' => $id ), array( '%d' ) );
 	}
 }

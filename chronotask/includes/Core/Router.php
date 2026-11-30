@@ -52,6 +52,11 @@ class Router {
 
 		self::send_headers();
 
+		// Avatares enviados (arquivos do vault): rota GET autenticada, fora da SPA.
+		if ( preg_match( '#^avatar/(\d+)$#', (string) get_query_var( self::QUERY_VAR, '' ), $m ) && is_user_logged_in() ) {
+			Avatar::serve( (int) $m[1] );
+		}
+
 		if ( ! is_user_logged_in() ) {
 			// Login via wp-login.php (protegido pelo AuthGuard); volta para a SPA depois.
 			wp_safe_redirect( wp_login_url( self::url() ) );
@@ -72,8 +77,8 @@ class Router {
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'X-Frame-Options: SAMEORIGIN' );
 		header( 'Referrer-Policy: same-origin' );
-		// Sem recursos de terceiros (fontes/ícones são locais). Avatares: data:, mesmo domínio e Gravatar.
-		header( "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://secure.gravatar.com https://*.gravatar.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" );
+		// Sem recursos de terceiros: fontes, ícones e avatares são locais (data: e mesmo domínio).
+		header( "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" );
 	}
 
 	/** Dados entregues ao JS (somente do usuário autenticado; nada de taxas/segredos). */
@@ -90,7 +95,7 @@ class Router {
 			'user'      => array(
 				'id'     => (int) $user->ID,
 				'name'   => $user->display_name,
-				'avatar' => get_avatar_url( $user->ID, array( 'size' => 64 ) ),
+				'avatar' => Avatar::url( (int) $user->ID ),
 				'caps'   => array(
 					'viewAll'  => PermissionManager::can( PermissionManager::CAP_VIEW_ALL ),
 					'manage'   => PermissionManager::can( PermissionManager::CAP_MANAGE_TASKS ),

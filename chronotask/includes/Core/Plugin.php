@@ -4,6 +4,7 @@ namespace ChronoTask\Core;
 use ChronoTask\Database\Schema;
 use ChronoTask\Api\TasksController;
 use ChronoTask\Api\DashboardController;
+use ChronoTask\Api\PlanningController;
 use ChronoTask\Api\SettingsController;
 use ChronoTask\Api\TimeLogsController;
 use ChronoTask\Api\WorkspaceController;
@@ -42,7 +43,7 @@ final class Plugin {
 	}
 
 	public function register_rest(): void {
-		foreach ( array( new WorkspaceController(), new TasksController(), new TimeLogsController(), new SettingsController(), new DashboardController() ) as $controller ) {
+		foreach ( array( new WorkspaceController(), new TasksController(), new TimeLogsController(), new SettingsController(), new DashboardController(), new PlanningController() ) as $controller ) {
 			$controller->register_routes();
 		}
 	}

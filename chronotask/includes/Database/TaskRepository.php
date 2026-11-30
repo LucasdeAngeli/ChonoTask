@@ -1,6 +1,8 @@
 <?php
 namespace ChronoTask\Database;
 
+use ChronoTask\Core\Scheduler;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -27,6 +29,16 @@ class TaskRepository extends BaseRepository {
 		if ( ! empty( $f['pasta_id'] ) ) {
 			$where[] = 't.pasta_id = %d';
 			$args[]  = (int) $f['pasta_id'];
+		}
+		if ( ! empty( $f['cliente_id'] ) ) {
+			$where[] = 't.cliente_id = %d';
+			$args[]  = (int) $f['cliente_id'];
+		}
+		// Período [from, to] (datas Y-m-d): tarefas cujo intervalo início–prazo se sobrepõe ao período.
+		if ( ! empty( $f['from'] ) && ! empty( $f['to'] ) ) {
+			$where[] = '(COALESCE(t.start_date, t.due_date) IS NOT NULL AND COALESCE(t.start_date, t.due_date) < %s AND COALESCE(t.due_date, t.start_date) >= %s)';
+			$args[]  = gmdate( 'Y-m-d', strtotime( $f['to'] . ' UTC' ) + DAY_IN_SECONDS ) . ' 00:00:00';
+			$args[]  = $f['from'] . ' 00:00:00';
 		}
 		if ( ! empty( $f['status'] ) && in_array( $f['status'], self::STATUSES, true ) ) {
 			$where[] = 't.status = %s';
@@ -148,6 +160,7 @@ class TaskRepository extends BaseRepository {
 					'is_client_visible' => (bool) $r['is_client_visible'],
 					'is_archived'      => (bool) $r['is_archived'],
 					'pasta_id'         => (int) $r['pasta_id'],
+					'fase_id'          => $r['fase_id'] ? (int) $r['fase_id'] : null,
 					'cliente_id'       => (int) $r['cliente_id'],
 					'pasta_name'       => $ctx['pasta'] ?? '',
 					'cliente_name'     => $ctx['cliente'] ?? '',
@@ -250,7 +263,7 @@ class TaskRepository extends BaseRepository {
 	private const EDITABLE = array(
 		'title' => '%s', 'description' => '%s', 'guidelines' => '%s', 'status' => '%s', 'priority' => '%s',
 		'start_date' => '%s', 'due_date' => '%s', 'estimated_minutes' => '%d', 'is_client_visible' => '%d',
-		'is_archived' => '%d', 'pasta_id' => '%d', 'position' => '%d', 'timebox_start' => '%s', 'timebox_end' => '%s',
+		'is_archived' => '%d', 'pasta_id' => '%d', 'position' => '%d', 'timebox_start' => '%s', 'timebox_end' => '%s', 'fase_id' => '%d',
 	);
 
 	/**
@@ -332,7 +345,7 @@ class TaskRepository extends BaseRepository {
 
 	/** Dados mínimos para auditoria/ACL. */
 	public function basics( int $id ): ?array {
-		return $this->row( 'SELECT id, workspace_id, cliente_id, pasta_id, status FROM ' . $this->t( 'tarefas' ) . ' WHERE id = %d', array( $id ) );
+		return $this->row( 'SELECT id, workspace_id, cliente_id, pasta_id, fase_id, status, start_date, due_date FROM ' . $this->t( 'tarefas' ) . ' WHERE id = %d', array( $id ) );
 	}
 
 	/** @return int[] */
@@ -437,7 +450,7 @@ class TaskRepository extends BaseRepository {
 				return array(
 					'id'      => (int) $c['id'],
 					'user'    => $u ? $u->display_name : 'Usuário removido',
-					'avatar'  => $u ? get_avatar_url( $u->ID, array( 'size' => 48 ) ) : '',
+					'avatar'  => $u ? \ChronoTask\Core\Avatar::url( (int) $u->ID ) : '',
 					'content' => $c['content'],
 					'at'      => $c['created_at'],
 				);
@@ -479,7 +492,10 @@ class TaskRepository extends BaseRepository {
 	}
 
 	/** Adiciona "blocker bloqueia blocked". Impede auto-referência e ciclos. */
-	public function add_dependency( int $blocker, int $blocked ) {
+	public function add_dependency( int $blocker, int $blocked, string $type = 'finish_to_start' ) {
+		if ( ! in_array( $type, array( 'finish_to_start', 'start_to_start' ), true ) ) {
+			$type = 'finish_to_start';
+		}
 		if ( $blocker === $blocked ) {
 			return new \WP_Error( 'ct_dep_self', 'Uma tarefa não pode depender dela mesma.', array( 'status' => 422 ) );
 		}
@@ -487,7 +503,7 @@ class TaskRepository extends BaseRepository {
 			return new \WP_Error( 'ct_dep_cycle', 'Essa dependência criaria um ciclo.', array( 'status' => 422 ) );
 		}
 		$db = $this->db();
-		$db->query( $db->prepare( 'INSERT IGNORE INTO ' . $this->t( 'dependencias' ) . ' (blocker_task_id, blocked_task_id) VALUES (%d, %d)', $blocker, $blocked ) ); // phpcs:ignore WordPress.DB
+		$db->query( $db->prepare( 'INSERT IGNORE INTO ' . $this->t( 'dependencias' ) . ' (blocker_task_id, blocked_task_id, dependency_type) VALUES (%d, %d, %s)', $blocker, $blocked, $type ) ); // phpcs:ignore WordPress.DB
 		return true;
 	}
 
@@ -513,5 +529,74 @@ class TaskRepository extends BaseRepository {
 			}
 		}
 		return false;
+	}
+
+	/* --------------- Agendamento: cascata e grafo (Gantt) --------------- */
+
+	/**
+	 * Arestas entre as tarefas informadas (ambas as pontas dentro do conjunto).
+	 *
+	 * @param int[] $ids
+	 * @return array<int, array{blocker:int, blocked:int, type:string}>
+	 */
+	public function edges_among( array $ids ): array {
+		if ( ! $ids ) {
+			return array();
+		}
+		$in = $this->in_ints( $ids );
+		return array_map(
+			static fn( $r ) => array( 'blocker' => (int) $r['blocker_task_id'], 'blocked' => (int) $r['blocked_task_id'], 'type' => $r['dependency_type'] ),
+			$this->rows( 'SELECT blocker_task_id, blocked_task_id, dependency_type FROM ' . $this->t( 'dependencias' ) . " WHERE blocker_task_id IN ($in) AND blocked_task_id IN ($in)", array_merge( $ids, $ids ) )
+		);
+	}
+
+	/** Subgrafo a jusante (todas as dependentes, diretas e indiretas) de $id. */
+	private function downstream( int $id ): array {
+		$seen     = array( $id => true );
+		$frontier = array( $id );
+		$edges    = array();
+		while ( $frontier && count( $seen ) < 2000 ) {
+			$next = array();
+			foreach ( $this->rows( 'SELECT blocker_task_id, blocked_task_id, dependency_type FROM ' . $this->t( 'dependencias' ) . ' WHERE blocker_task_id IN (' . $this->in_ints( $frontier ) . ')', $frontier ) as $r ) {
+				$edges[] = array( 'blocker' => (int) $r['blocker_task_id'], 'blocked' => (int) $r['blocked_task_id'], 'type' => $r['dependency_type'] );
+				if ( ! isset( $seen[ (int) $r['blocked_task_id'] ] ) ) {
+					$seen[ (int) $r['blocked_task_id'] ] = true;
+					$next[]                              = (int) $r['blocked_task_id'];
+				}
+			}
+			$frontier = $next;
+		}
+		$ids   = array_keys( $seen );
+		$tasks = array();
+		foreach ( $this->rows( 'SELECT id, code, title, status, start_date, due_date FROM ' . $this->t( 'tarefas' ) . ' WHERE id IN (' . $this->in_ints( $ids ) . ')', $ids ) as $r ) {
+			$tasks[ (int) $r['id'] ] = array(
+				'code' => $r['code'], 'title' => $r['title'], 'status' => $r['status'],
+				'start' => $r['start_date'] ? substr( $r['start_date'], 0, 10 ) : null, 'due' => $r['due_date'] ? substr( $r['due_date'], 0, 10 ) : null,
+				'start_raw' => $r['start_date'], 'due_raw' => $r['due_date'],
+			);
+		}
+		return array( $tasks, $edges );
+	}
+
+	/**
+	 * Reagendamento automático: depois que as datas de $id mudaram, empurra as dependentes (duração preservada).
+	 *
+	 * @return array<int, array{id:int,code:string,title:string,start:?string,due:?string}> tarefas que foram movidas
+	 */
+	public function cascade( int $id ): array {
+		[ $tasks, $edges ] = $this->downstream( $id );
+		$plan              = Scheduler::cascade_plan( $tasks, $edges, $id );
+		$moved             = array();
+		foreach ( $plan as $tid => $new ) {
+			$orig = $tasks[ $tid ];
+			$time = static fn( ?string $raw ): string => ( $raw && strlen( $raw ) >= 19 ) ? substr( $raw, 10 ) : ' 00:00:00';
+			$set  = array( 'due_date' => $new['due'] . $time( $orig['due_raw'] ) );
+			if ( $orig['start'] ) { // só mexe no início se a tarefa já tinha um
+				$set['start_date'] = $new['start'] . $time( $orig['start_raw'] );
+			}
+			$this->db()->update( $this->t( 'tarefas' ), $set, array( 'id' => $tid ), array_fill( 0, count( $set ), '%s' ), array( '%d' ) );
+			$moved[] = array( 'id' => $tid, 'code' => $orig['code'], 'title' => $orig['title'], 'start' => $orig['start'] ? $new['start'] : null, 'due' => $new['due'], 'from_due' => $orig['due'] );
+		}
+		return $moved;
 	}
 }

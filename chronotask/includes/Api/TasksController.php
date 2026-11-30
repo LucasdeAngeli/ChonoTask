@@ -71,7 +71,14 @@ class TasksController extends RestController {
 			'priority' => sanitize_key( (string) $req->get_param( 'priority' ) ),
 			'q'        => mb_substr( sanitize_text_field( (string) $req->get_param( 'q' ) ), 0, 100 ),
 			'assignee' => 'me' === $assignee ? $this->user_id() : absint( $assignee ),
+			'cliente_id' => absint( $req->get_param( 'cliente_id' ) ),
 		);
+		$from = BaseRepository::sanitize_datetime( (string) $req->get_param( 'from' ) );
+		$to   = BaseRepository::sanitize_datetime( (string) $req->get_param( 'to' ) );
+		if ( $from && $to ) {
+			$filters['from'] = substr( $from, 0, 10 );
+			$filters['to']   = substr( $to, 0, 10 );
+		}
 		return $this->ok( array( 'items' => $this->tasks->list( $filters, $this->scope() ) ) );
 	}
 
@@ -167,6 +174,9 @@ class TasksController extends RestController {
 		if ( array_key_exists( 'pasta_id', $b ) ) {
 			$out['pasta_id'] = absint( $b['pasta_id'] );
 		}
+		if ( array_key_exists( 'fase_id', $b ) ) {
+			$out['fase_id'] = absint( $b['fase_id'] ) ?: null;
+		}
 		return $out;
 	}
 
@@ -214,9 +224,25 @@ class TasksController extends RestController {
 				}
 			}
 		}
+		// Fase: precisa pertencer à pasta de destino; ao mover de pasta sem informar fase, a tarefa fica "sem fase".
+		$target_pasta = $new_pasta ? (int) $new_pasta['id'] : (int) $basic['pasta_id'];
+		if ( $new_pasta && ! array_key_exists( 'fase_id', $data ) ) {
+			$data['fase_id'] = null;
+		}
+		if ( ! empty( $data['fase_id'] ) ) {
+			$fase = $this->ws->find_fase( (int) $data['fase_id'] );
+			if ( ! $fase || (int) $fase['pasta_id'] !== $target_pasta ) {
+				return $this->fail( 'ct_invalid_fase', 'Fase inválida para esta pasta.', 422 );
+			}
+		}
 		$diff = $this->tasks->update( $id, $data, $new_pasta );
 		if ( is_wp_error( $diff ) ) {
 			return $diff;
+		}
+		$rescheduled = array();
+		if ( isset( $diff['start_date'] ) || isset( $diff['due_date'] ) ) { // reagendamento automático das dependentes
+			$rescheduled = $this->tasks->cascade( $id );
+			$this->log_cascade( (int) $basic['workspace_id'], $rescheduled, $id );
 		}
 		if ( $diff ) {
 			unset( $diff['description'], $diff['guidelines'] ); // textos longos não vão para o payload do log
@@ -224,7 +250,16 @@ class TasksController extends RestController {
 				$this->audit->log( (int) $basic['workspace_id'], $id, $this->user_id(), 'task_updated', $diff );
 			}
 		}
-		return $this->ok( $this->tasks->get( $id, null ) );
+		$out = $this->tasks->get( $id, null );
+		$out['rescheduled'] = $rescheduled;
+		return $this->ok( $out );
+	}
+
+	/** Registra no histórico das dependentes que foram reagendadas em cascata. */
+	private function log_cascade( int $workspace_id, array $moved, int $cause_id ): void {
+		foreach ( $moved as $m ) {
+			$this->audit->log( $workspace_id, (int) $m['id'], $this->user_id(), 'task_updated', array( 'due_date' => array( 'from' => $m['from_due'], 'to' => $m['due'] ), 'via' => 'cascade', 'cause' => $cause_id ) );
+		}
 	}
 
 	public function destroy( \WP_REST_Request $req ): \WP_REST_Response|\WP_Error {
@@ -274,6 +309,9 @@ class TasksController extends RestController {
 				$diff = $this->tasks->update( $id, $changes );
 				if ( $diff && ! is_wp_error( $diff ) ) {
 					$this->audit->log( (int) $basic['workspace_id'], $id, $this->user_id(), 'task_updated', $diff + array( 'bulk' => true ) );
+					if ( isset( $diff['due_date'] ) ) {
+						$this->log_cascade( (int) $basic['workspace_id'], $this->tasks->cascade( $id ), $id );
+					}
 				}
 			}
 			$done++;
@@ -390,15 +428,20 @@ class TasksController extends RestController {
 			return $this->fail( 'ct_invalid', 'Dependência inválida.', 422 );
 		}
 		[ $blocker, $blocked ] = 'blocked_by' === $dir ? array( $other, $id ) : array( $id, $other );
+		$rescheduled = array();
 		if ( $add ) {
-			$res = $this->tasks->add_dependency( $blocker, $blocked );
+			$res = $this->tasks->add_dependency( $blocker, $blocked, (string) ( $b['type'] ?? 'finish_to_start' ) );
 			if ( is_wp_error( $res ) ) {
 				return $res;
 			}
+			$rescheduled = $this->tasks->cascade( $blocker ); // a nova dependência já respeita as datas
+			$this->log_cascade( (int) $basic['workspace_id'], $rescheduled, $blocker );
 		} else {
 			$this->tasks->remove_dependency( $blocker, $blocked );
 		}
 		$this->audit->log( (int) $basic['workspace_id'], $id, $this->user_id(), $add ? 'dependency_added' : 'dependency_removed', array( 'blocker' => $blocker, 'blocked' => $blocked ) );
-		return $this->ok( $this->tasks->get( $id, null ) );
+		$out = $this->tasks->get( $id, null );
+		$out['rescheduled'] = $rescheduled;
+		return $this->ok( $out );
 	}
 }

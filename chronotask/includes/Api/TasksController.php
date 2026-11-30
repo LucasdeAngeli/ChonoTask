@@ -195,6 +195,12 @@ class TasksController extends RestController {
 		if ( ! $pasta ) {
 			return $this->fail( 'ct_invalid_pasta', 'Pasta inválida.', 422 );
 		}
+		if ( ! empty( $data['fase_id'] ) ) {
+			$fase = $this->ws->find_fase( (int) $data['fase_id'] );
+			if ( ! $fase || (int) $fase['pasta_id'] !== (int) $pasta['id'] ) {
+				return $this->fail( 'ct_invalid_fase', 'Fase inválida para esta pasta.', 422 );
+			}
+		}
 		$id = $this->tasks->create( $data, $pasta, $this->user_id() );
 		if ( is_wp_error( $id ) ) {
 			return $id;
@@ -216,6 +222,11 @@ class TasksController extends RestController {
 		$data = $this->sanitize( $this->body( $req ), false );
 		if ( is_wp_error( $data ) ) {
 			return $data;
+		}
+		$start = array_key_exists( 'start_date', $data ) ? $data['start_date'] : $basic['start_date'];
+		$due   = array_key_exists( 'due_date', $data ) ? $data['due_date'] : $basic['due_date'];
+		if ( $start && $due && $due < $start ) {
+			return $this->fail( 'ct_invalid_range', 'O término não pode ser anterior ao início.', 422 );
 		}
 		$new_pasta = null;
 		if ( isset( $data['pasta_id'] ) ) {

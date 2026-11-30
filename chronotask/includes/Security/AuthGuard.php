@@ -64,6 +64,9 @@ class AuthGuard {
 			$row = array( 'attempts_count' => 0, 'lock_level' => 0, 'locked_until' => null, 'last_attempt_at' => gmdate( 'Y-m-d H:i:s', $now ) );
 		}
 
+		if ( ! empty( $row['locked_until'] ) && strtotime( $row['locked_until'] . ' UTC' ) > $now ) {
+			return; // já bloqueado: tentativas barradas não contam nem estendem o bloqueio
+		}
 		$attempts = (int) $row['attempts_count'] + 1;
 		$level    = (int) $row['lock_level'];
 		$until    = null;

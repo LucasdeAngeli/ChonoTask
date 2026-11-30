@@ -15,6 +15,7 @@ use ChronoTask\Core\Helper;
 class TimeLogRepository extends BaseRepository {
 
 	public const MAX_SESSION_SECONDS = 43200; // 12h
+	public const MAX_RANGE_ROWS      = 20000; // range() devolve até MAX+1 linhas: quem chama detecta o corte
 
 	public function active( int $user_id ): ?array {
 		return $this->row(
@@ -164,7 +165,7 @@ class TimeLogRepository extends BaseRepository {
 			 JOIN ' . $this->t( 'tarefas' ) . ' t ON t.id = l.tarefa_id
 			 JOIN ' . $this->t( 'clientes' ) . ' c ON c.id = t.cliente_id
 			 JOIN ' . $this->t( 'pastas' ) . ' p ON p.id = t.pasta_id
-			 WHERE ' . implode( ' AND ', $where ) . ' ORDER BY l.started_at ASC, l.id ASC LIMIT 5000',
+			 WHERE ' . implode( ' AND ', $where ) . ' ORDER BY l.started_at ASC, l.id ASC LIMIT ' . ( self::MAX_RANGE_ROWS + 1 ),
 			$args
 		);
 	}

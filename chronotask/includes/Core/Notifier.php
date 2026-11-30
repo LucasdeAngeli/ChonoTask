@@ -212,8 +212,9 @@ class Notifier {
 			if ( ! $overdue && ! $due_today && ! $unread ) {
 				continue;
 			}
-			update_user_meta( $u->ID, self::META_LAST_DIGEST, $today );
-			wp_mail( $u->user_email, self::subject( 'Seu resumo de hoje' ), self::build_digest( $u->display_name, $overdue, $due_today, $unread, Router::url( '' ) ) );
+			if ( wp_mail( $u->user_email, self::subject( 'Seu resumo de hoje' ), self::build_digest( $u->display_name, $overdue, $due_today, $unread, Router::url( '' ) ) ) ) {
+				update_user_meta( $u->ID, self::META_LAST_DIGEST, $today ); // só marca como enviado se o e-mail saiu (senão tenta de novo)
+			}
 		}
 	}
 }

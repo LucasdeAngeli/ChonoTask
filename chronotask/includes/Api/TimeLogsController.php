@@ -164,7 +164,9 @@ class TimeLogsController extends RestController {
 		$rows   = array();
 		$totals = array( 'days' => array_fill_keys( $days, array( 's' => 0, 'b' => 0 ) ), 'total' => 0, 'billable' => 0 );
 		$amount = 0.0;
-		foreach ( $this->logs->range( $from, $to, $f ) as $r ) {
+		$all = $this->logs->range( $from, $to, $f );
+		$truncated = count( $all ) > TimeLogRepository::MAX_RANGE_ROWS;
+		foreach ( array_slice( $all, 0, TimeLogRepository::MAX_RANGE_ROWS ) as $r ) {
 			$day = $this->local_date( $r['started_at'] );
 			if ( ! isset( $totals['days'][ $day ] ) ) {
 				continue;
@@ -191,6 +193,7 @@ class TimeLogsController extends RestController {
 			'week'     => array( 'start' => $days[0], 'end' => $days[6], 'number' => (int) $start->format( 'W' ), 'days' => $days, 'today' => ( new \DateTimeImmutable( 'today', $this->tz() ) )->format( 'Y-m-d' ) ),
 			'editable' => isset( $f['user_id'] ) && $f['user_id'] === $this->user_id(),
 			'goals'    => array( 'daily_minutes' => (int) ( $ws['daily_goal_minutes'] ?? 480 ), 'weekly_minutes' => (int) ( $ws['weekly_goal_minutes'] ?? 2400 ) ),
+			'truncated' => $truncated,
 			'rows'     => array_values( $rows ),
 			'totals'   => $totals,
 			// Valor monetário: só para quem tem ct_view_rates (LGPD); senão a chave nem existe.
@@ -237,8 +240,12 @@ class TimeLogsController extends RestController {
 		[ $from ] = TimeLogRepository::day_bounds_utc( $start->format( 'Y-m-d' ) );
 		[ , $to ] = TimeLogRepository::day_bounds_utc( $end->format( 'Y-m-d' ) );
 
+		$rows = $this->logs->range( $from, $to, $f );
+		if ( count( $rows ) > TimeLogRepository::MAX_RANGE_ROWS ) {
+			return $this->fail( 'ct_too_large', 'Período grande demais para um único arquivo. Reduza o intervalo ou filtre por pessoa/cliente.', 422 );
+		}
 		$lines = array( implode( ';', array( 'Data', 'Colaborador', 'Cliente', 'Pasta', 'Código', 'Tarefa', 'Descrição', 'Início', 'Fim', 'Duração (h:mm)', 'Duração (horas)', 'Tipo' ) ) );
-		foreach ( $this->logs->range( $from, $to, $f ) as $r ) {
+		foreach ( $rows as $r ) {
 			$u   = get_userdata( (int) $r['user_id'] );
 			$sec = (int) $r['duration_seconds'];
 			$st  = ( new \DateTimeImmutable( $r['started_at'], new \DateTimeZone( 'UTC' ) ) )->setTimezone( $this->tz() );

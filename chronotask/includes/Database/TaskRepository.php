@@ -87,8 +87,8 @@ class TaskRepository extends BaseRepository {
 			$this->rows( 'SELECT id, title, is_completed FROM ' . $this->t( 'subtarefas' ) . ' WHERE tarefa_id = %d ORDER BY position ASC, id ASC', array( $id ) )
 		);
 		$task['comments']   = $this->comments( $id );
-		$task['blocked_by'] = $this->dependency_list( $id, 'blocked_by' );
-		$task['blocks']     = $this->dependency_list( $id, 'blocks' );
+		$task['blocked_by'] = $this->dependency_list( $id, 'blocked_by', $scope );
+		$task['blocks']     = $this->dependency_list( $id, 'blocks', $scope );
 		return $task;
 	}
 
@@ -241,9 +241,15 @@ class TaskRepository extends BaseRepository {
 					'due_date'          => $d['due_date'] ?? null,
 					'estimated_minutes' => (int) ( $d['estimated_minutes'] ?? 0 ),
 					'is_client_visible' => (int) ( $d['is_client_visible'] ?? 0 ),
+					'guidelines'        => $d['guidelines'] ?? null,
+					'fase_id'           => $d['fase_id'] ?? null,
+					'timebox_start'     => $d['timebox_start'] ?? null,
+					'timebox_end'       => $d['timebox_end'] ?? null,
+					'position'          => (int) ( $d['position'] ?? 0 ),
+					'is_archived'       => (int) ( $d['is_archived'] ?? 0 ),
 					'created_by'        => $user_id,
 				),
-				array( '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%d' )
+				array( '%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%s', '%s', '%d', '%d', '%d' )
 			);
 		}
 		if ( ! $ok ) {
@@ -482,13 +488,15 @@ class TaskRepository extends BaseRepository {
 
 	/* --------------------------- Dependências -------------------------- */
 
-	private function dependency_list( int $id, string $dir ): array {
+	/** Com $scope (perfil Cliente), só devolve tarefas visíveis ao cliente e dos clientes permitidos. */
+	private function dependency_list( int $id, string $dir, ?array $scope = null ): array {
+		[ $where, $args ] = $this->scope_where( $scope );
 		[ $self_col, $other_col ] = 'blocked_by' === $dir ? array( 'blocked_task_id', 'blocker_task_id' ) : array( 'blocker_task_id', 'blocked_task_id' );
 		return array_map(
 			static fn( $r ) => array( 'id' => (int) $r['id'], 'code' => $r['code'], 'title' => $r['title'], 'status' => $r['status'] ),
 			$this->rows(
-				'SELECT t.id, t.code, t.title, t.status FROM ' . $this->t( 'dependencias' ) . ' d JOIN ' . $this->t( 'tarefas' ) . " t ON t.id = d.$other_col WHERE d.$self_col = %d",
-				array( $id )
+				'SELECT t.id, t.code, t.title, t.status FROM ' . $this->t( 'dependencias' ) . ' d JOIN ' . $this->t( 'tarefas' ) . " t ON t.id = d.$other_col WHERE d.$self_col = %d AND " . implode( ' AND ', $where ),
+				array_merge( array( $id ), $args )
 			)
 		);
 	}

@@ -58,7 +58,7 @@ export function formModal({ title, fields, submitLabel = 'Salvar', onSubmit }) {
         : h('input', { name: f.name, type: f.type || 'text', class: 'ct-input', required: !!f.required, value: f.value ?? '', maxlength: f.maxlength || 255, autocomplete: 'off' }),
     )),
     h('div', { class: 'flex justify-end gap-2 pt-2' },
-      h('button', { type: 'button', class: 'ct-btn-ghost', onclick: () => close() }, 'Cancelar'),
+      h('button', { type: 'button', class: 'ct-btn-secondary', onclick: () => close() }, 'Cancelar'),
       h('button', { type: 'submit', class: 'ct-btn-primary' }, submitLabel)),
   );
   const overlay = h('div', { class: 'fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4', onclick: (e) => e.target === overlay && close() },
@@ -68,8 +68,8 @@ export function formModal({ title, fields, submitLabel = 'Salvar', onSubmit }) {
   function onKey(e) { if (e.key === 'Escape') close(); }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = form.querySelector('[type=submit]'); btn.disabled = true;
-    try { await onSubmit(Object.fromEntries(new FormData(form))); close(); } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+    const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.classList.add('is-loading');
+    try { await onSubmit(Object.fromEntries(new FormData(form))); close(); } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.classList.remove('is-loading'); }
   });
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);

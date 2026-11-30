@@ -37,11 +37,15 @@ abstract class RestController {
 	/** Limite simples por usuário/janela (padrão: por minuto) para escritas (transient). */
 	protected function throttle( string $bucket, int $limit = 120, int $window = MINUTE_IN_SECONDS ): ?\WP_Error {
 		$key   = 'ct_rl_' . md5( $bucket . '|' . get_current_user_id() );
-		$count = (int) get_transient( $key );
-		if ( $count >= $limit ) {
+		$now   = time();
+		$slot  = get_transient( $key ); // janela FIXA: [contagem, início]; escrever não renova o prazo
+		if ( ! is_array( $slot ) || ! isset( $slot[1] ) || $now - (int) $slot[1] >= $window ) {
+			$slot = array( 0, $now );
+		}
+		if ( (int) $slot[0] >= $limit ) {
 			return $this->fail( 'ct_rate_limited', 'Muitas requisições. Aguarde um instante.', 429 );
 		}
-		set_transient( $key, $count + 1, $window );
+		set_transient( $key, array( (int) $slot[0] + 1, (int) $slot[1] ), max( 1, $window - ( $now - (int) $slot[1] ) ) );
 		return null;
 	}
 

@@ -107,11 +107,19 @@ class AttachmentsController extends RestController {
 			status_header( 404 );
 			exit;
 		}
-		$task = ( new TaskRepository() )->basics( (int) $row['tarefa_id'] );
-		( new AuditRepository() )->log( (int) ( $task['workspace_id'] ?? 0 ), (int) $row['tarefa_id'], get_current_user_id(), 'attachment_downloaded', array( 'name' => $row['original_name'] ) );
+		if ( ! SecureStorage::exists( $row['stored_hash'] ) ) {
+			status_header( 404 );
+			exit;
+		}
+		$range = (string) ( $_SERVER['HTTP_RANGE'] ?? '' ); // phpcs:ignore WordPress.Security
+		if ( '' === $range || 0 === strpos( $range, 'bytes=0-' ) ) { // buscas em vídeo não contam como novo download
+			$task = ( new TaskRepository() )->basics( (int) $row['tarefa_id'] );
+			( new AuditRepository() )->log( (int) ( $task['workspace_id'] ?? 0 ), (int) $row['tarefa_id'], get_current_user_id(), 'attachment_downloaded', array( 'name' => $row['original_name'] ) );
+		}
 		$res = SecureStorage::stream( $row['stored_hash'], $row['original_name'], (string) $row['mime_type'], $inline );
 		if ( is_wp_error( $res ) ) {
-			status_header( 404 );
+			$data = $res->get_error_data();
+			status_header( (int) ( is_array( $data ) ? ( $data['status'] ?? 404 ) : 404 ) );
 		}
 		exit;
 	}

@@ -105,7 +105,7 @@ async function prefsModal() {
       row('app', 'mention', 'Menções em comentários'), row('app', 'assigned', 'Tarefas atribuídas a mim'), row('app', 'deadline', 'Prazos críticos', 'Atrasadas, que vencem hoje ou amanhã'),
       h('h3', { class: 'mt-3 text-xs font-semibold uppercase tracking-wide text-on-surface-variant' }, 'Por e-mail (desligado por padrão)'),
       row('email', 'mention', 'Avisar por e-mail quando me mencionarem'), row('email', 'assigned', 'Avisar por e-mail quando me atribuírem uma tarefa'), row('email', 'digest', 'Resumo diário às 07h', 'Atrasadas, vencimentos do dia e não lidas — só se houver algo a dizer'),
-      h('div', { class: 'mt-4 flex justify-end gap-2' }, h('button', { class: 'ct-btn-ghost', onclick: () => close() }, 'Cancelar'), save)));
+      h('div', { class: 'mt-4 flex justify-end gap-2' }, h('button', { class: 'ct-btn-secondary', onclick: () => close() }, 'Cancelar'), save)));
   const onKey = (e) => e.key === 'Escape' && close();
   function close() { overlay.remove(); document.removeEventListener('keydown', onKey); }
   document.addEventListener('keydown', onKey); document.body.append(overlay);

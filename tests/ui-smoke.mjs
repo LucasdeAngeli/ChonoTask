@@ -16,12 +16,12 @@ const iso = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
 const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task', status: 'todo', priority: 'none', start_date: null, due_date: null, estimated_minutes: 120, logged_seconds: 3600,
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
-const reorders = [];
+const reorders = []; const sheetQueries = []; const cellPosts = [];
 const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>', status: 'in_progress', priority: 'urgent', due_date: '2020-01-02 00:00:00', tags: ['BlackFriday'], subtask_total: 5, subtask_done: 3 }),
   mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
 const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
 const cfg = { version: 't', baseUrl: 'http://localhost:8099/chronotask/', restUrl: 'http://localhost:8099/wp-json/chronotask/v1/', nonce: 'n', wpAdmin: 'http://x/wp-admin/', logoutUrl: '#', theme: 'light',
-  user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, time: true, client: false } } };
+  user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, time: true, export: true, client: false } } };
 const json = (res, d, s = 200) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
 
 const server = http.createServer((req, res) => {
@@ -33,6 +33,17 @@ const server = http.createServer((req, res) => {
       if (p === 'bootstrap') return json(res, { workspace: { id: 1, name: 'Agência Horizonte' }, tree, tags: [], team });
       if (p === 'tarefas' && req.method === 'GET') { const q = u.searchParams.get('q'); return json(res, { items: tasks.filter((t) => !q || t.title.toLowerCase().includes(q.toLowerCase())) }); }
       if (p === 'tarefas' && req.method === 'POST') { const t = mk({ title: b.title, status: b.status || 'todo' }); tasks.push(t); return json(res, t, 201); }
+      if (p === 'time/timesheet') {
+        sheetQueries.push(Object.fromEntries(u.searchParams));
+        const start = u.searchParams.get('start') || '2026-11-30'; const days = [...Array(7)].map((_, i) => { const d = new Date(start + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10); });
+        const z = () => Object.fromEntries(days.map((d) => [d, { s: 0, b: 0 }]));
+        const row = { task_id: 1082, code: '#AQ-1082', title: 'Briefing atualizado', cliente_name: 'Acqua Brasil', pasta_name: 'Marketing Digital', color: '#4648d4', days: z(), total: 0 };
+        row.days[days[0]] = { s: 28800, b: 21600 }; row.days[days[1]] = { s: 14400, b: 14400 }; row.total = 43200;
+        const totals = { days: z(), total: 43200, billable: 36000 }; totals.days[days[0]] = { s: 28800, b: 21600 }; totals.days[days[1]] = { s: 14400, b: 14400 };
+        return json(res, { week: { start: days[0], end: days[6], number: 49, days, today: '2026-12-01' }, editable: true, goals: { daily_minutes: 480, weekly_minutes: 2400 }, rows: [row], totals });
+      }
+      if (p === 'time/cell') { cellPosts.push(b); return json(res, { ok: true }); }
+      if (p === 'time/export') return json(res, { filename: 'chronotask-horas.csv', csv: '\ufeffData;Colaborador\r\n30/11/2026;Ana\r\n' });
       if (p === 'time/active') return json(res, { active: activeLog, server_now: iso(new Date()) });
       if (p === 'time/start') { const t = tasks.find((x) => x.id === b.task_id); activeLog = { id: ++logId, task_id: t.id, task_code: t.code, task_title: t.title, started_at: iso(new Date(Date.now() - 5000)) }; return json(res, { active: activeLog, server_now: iso(new Date()) }); }
       if (p === 'time/stop') { if (activeLog) { const t = tasks.find((x) => x.id === activeLog.task_id); t.logged_seconds += 120; timeLogs.push({ id: activeLog.id, user_id: 1, user: 'Ana Souza', description: null, started_at: activeLog.started_at, ended_at: iso(new Date()), seconds: 120, billable: true, running: false }); } activeLog = null; return json(res, { active: null, server_now: iso(new Date()) }); }
@@ -93,7 +104,7 @@ await page.click('a:has-text("Kanban")');
 await page.waitForSelector('section[aria-label="Em Revisão"]');
 check('aba Kanban mostra 4 colunas', await page.locator('section[aria-label]').count() === 4);
 check('URL vira /pasta/10/kanban', page.url().endsWith('/pasta/10/kanban'));
-check('abas futuras ficam desabilitadas', await page.locator('[aria-disabled=true]').count() === 3);
+check('abas futuras ficam desabilitadas', await page.locator('[aria-disabled=true]').count() === 2);
 await page.screenshot({ path: `${out}/kanban.png` });
 const card = page.locator('article[data-id="1082"]');
 await card.dragTo(page.locator('section[aria-label="Em Revisão"] [data-status]'));
@@ -136,6 +147,34 @@ await page.keyboard.press('Escape');
 await page.click('[role=timer] >> text=Parar');
 await page.waitForFunction(() => !document.querySelector('[role=timer]') || document.querySelector('[role=timer]').classList.contains('hidden'));
 check('Parar esconde o pill e salva a sessão', activeLog === null && timeLogs.length >= 2);
+
+// ---- Timesheet ----
+await page.click('a[data-nav="tempo"]');
+await page.waitForSelector('text=Total da semana');
+check('navegador semanal mostra intervalo e W49', await page.locator('text=/30 nov – 06 dez • W49/').count() === 1);
+check('KPI: total da semana 12,0h vs meta 40,0h', await page.locator('text=12,0h').count() >= 1 && await page.locator('text=meta 40,0h').count() === 1);
+check('KPI: faturáveis 10,0h = 83% do total', await page.locator('text=10,0h').count() >= 1 && await page.locator('text=83% do total').count() === 1);
+check('gráfico de barras vs meta diária renderiza', await page.locator('section[aria-label="Horas por dia versus meta diária"]').count() === 1);
+await page.screenshot({ path: `${out}/timesheet.png` });
+const cellInput = page.locator('input[aria-label*="#AQ-1082 em"]').nth(1); // hoje (01/12)
+await cellInput.fill('1,5'); await cellInput.press('Enter');
+await page.waitForTimeout(300);
+check('célula "1,5" => POST time/cell com 90 min na data certa', cellPosts.length === 1 && cellPosts[0].minutes === 90 && cellPosts[0].date === '2026-12-01' && cellPosts[0].task_id === 1082);
+const bad = page.locator('input[aria-label*="#AQ-1082 em"]').nth(0);
+await bad.fill('abc'); await bad.press('Enter'); await page.waitForTimeout(200);
+check('entrada inválida não envia nada e mostra erro', cellPosts.length === 1 && await page.locator('#ct-toasts .bg-error').count() >= 1);
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+check('dias futuros não são editáveis', await page.locator('input[aria-label*="#AQ-1082 em"]').count() === 2);
+await page.click('button[aria-label="Semana anterior"]'); await page.waitForTimeout(300);
+check('semana anterior pede start=2026-11-23', sheetQueries.at(-1).start === '2026-11-23');
+await page.selectOption('select[aria-label="Tipo"]', '1'); await page.waitForTimeout(300);
+check('filtro Tipo envia billable=1', sheetQueries.at(-1).billable === '1');
+const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("CSV")')]);
+check('exportar CSV baixa o arquivo', dl.suggestedFilename() === 'chronotask-horas.csv');
+const { parseDuration } = await import('/home/user/ChonoTask/chronotask/assets/js/modules/timesheet-view.js').catch(() => ({}));
+if (parseDuration) {
+  check('parseDuration: 1:30 / 1,5 / 2h30 / 45m / 2 / lixo', [parseDuration('1:30'), parseDuration('1,5'), parseDuration('2h30'), parseDuration('45m'), parseDuration('2'), parseDuration('abc')].join() === '90,90,150,45,120,');
+}
 
 await page.keyboard.press('Control+k');
 await page.fill('input[aria-label="Busca global"]', 'aprov');

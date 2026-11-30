@@ -61,9 +61,27 @@ class TimeLogRepository extends BaseRepository {
 		return array( 'started' => $this->find( (int) $this->db()->insert_id ), 'stopped' => $stopped );
 	}
 
-	/** Apontamento manual: grava ao meio-dia da data informada (evita virar de dia por fuso). */
+	/** Meio-dia local (fuso do WP) da data, em UTC "Y-m-d H:i:s" — evita que a sessão caia no dia vizinho. */
+	public static function local_noon_utc( string $date ): string {
+		$tz = function_exists( 'wp_timezone' ) ? wp_timezone() : new \DateTimeZone( 'UTC' );
+		return ( new \DateTimeImmutable( $date . ' 12:00:00', $tz ) )->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+	}
+
+	/** Início/fim (UTC) do dia local `$date`. */
+	public static function day_bounds_utc( string $date ): array {
+		$tz  = function_exists( 'wp_timezone' ) ? wp_timezone() : new \DateTimeZone( 'UTC' );
+		$utc = new \DateTimeZone( 'UTC' );
+		$d   = new \DateTimeImmutable( $date . ' 00:00:00', $tz );
+		return array( $d->setTimezone( $utc )->format( 'Y-m-d H:i:s' ), $d->modify( '+1 day' )->setTimezone( $utc )->format( 'Y-m-d H:i:s' ) );
+	}
+
+	/** Apontamento manual (minutos) no dia local `$date`. */
 	public function add_manual( int $workspace_id, int $task_id, int $user_id, string $date, int $minutes, string $description, bool $billable ): int {
-		$start = strtotime( $date . ' 12:00:00 UTC' );
+		return $this->insert_manual( $workspace_id, $task_id, $user_id, $date, $minutes * 60, $description, $billable );
+	}
+
+	private function insert_manual( int $workspace_id, int $task_id, int $user_id, string $date, int $seconds, string $description, bool $billable ): int {
+		$start = strtotime( self::local_noon_utc( $date ) . ' UTC' );
 		$this->db()->insert(
 			$this->t( 'time_logs' ),
 			array(
@@ -72,13 +90,79 @@ class TimeLogRepository extends BaseRepository {
 				'user_id'          => $user_id,
 				'description'      => '' !== $description ? $description : null,
 				'started_at'       => gmdate( 'Y-m-d H:i:s', $start ),
-				'ended_at'         => gmdate( 'Y-m-d H:i:s', $start + $minutes * 60 ),
-				'duration_seconds' => $minutes * 60,
+				'ended_at'         => gmdate( 'Y-m-d H:i:s', $start + $seconds ),
+				'duration_seconds' => $seconds,
 				'is_billable'      => (int) $billable,
 			),
 			array( '%d', '%d', '%d', '%s', '%s', '%s', '%d', '%d' )
 		);
 		return (int) $this->db()->insert_id;
+	}
+
+	/**
+	 * Define o TOTAL do dia (minutos) para (usuário, tarefa, dia local), ajustando sessões fechadas:
+	 * aumenta com um apontamento manual; diminui apagando/encurtando as sessões mais recentes.
+	 *
+	 * @return int segundos que o dia tinha antes do ajuste
+	 */
+	public function set_day_total( int $workspace_id, int $task_id, int $user_id, string $date, int $minutes, bool $billable ): int {
+		[ $from, $to ] = self::day_bounds_utc( $date );
+		$sessions      = $this->rows(
+			'SELECT id, started_at, duration_seconds FROM ' . $this->t( 'time_logs' ) . ' WHERE user_id = %d AND tarefa_id = %d AND ended_at IS NOT NULL AND started_at >= %s AND started_at < %s ORDER BY started_at DESC, id DESC',
+			array( $user_id, $task_id, $from, $to )
+		);
+		$current = (int) array_sum( array_column( $sessions, 'duration_seconds' ) );
+		$target  = $minutes * 60;
+
+		if ( $target > $current ) {
+			$this->insert_manual( $workspace_id, $task_id, $user_id, $date, $target - $current, 'Ajuste na grade semanal', $billable );
+		} elseif ( $target < $current ) {
+			$remove = $current - $target;
+			foreach ( $sessions as $sess ) {
+				if ( $remove <= 0 ) {
+					break;
+				}
+				$dur = (int) $sess['duration_seconds'];
+				if ( $dur <= $remove ) {
+					$this->delete( (int) $sess['id'] );
+					$remove -= $dur;
+				} else {
+					$new = $dur - $remove;
+					$this->db()->update( $this->t( 'time_logs' ), array( 'duration_seconds' => $new, 'ended_at' => gmdate( 'Y-m-d H:i:s', strtotime( $sess['started_at'] . ' UTC' ) + $new ) ), array( 'id' => (int) $sess['id'] ), array( '%d', '%s' ), array( '%d' ) );
+					$remove = 0;
+				}
+			}
+		}
+		return $current;
+	}
+
+	/**
+	 * Sessões fechadas num intervalo UTC [from, to). $f: user_id, cliente_id, pasta_id, billable (0|1).
+	 * Cada sessão é atribuída ao dia (local) em que COMEÇOU.
+	 */
+	public function range( string $from_utc, string $to_utc, array $f = array() ): array {
+		$where = array( 'l.ended_at IS NOT NULL', 'l.started_at >= %s', 'l.started_at < %s' );
+		$args  = array( $from_utc, $to_utc );
+		foreach ( array( 'user_id' => 'l.user_id', 'cliente_id' => 't.cliente_id', 'pasta_id' => 't.pasta_id' ) as $key => $col ) {
+			if ( ! empty( $f[ $key ] ) ) {
+				$where[] = "$col = %d";
+				$args[]  = (int) $f[ $key ];
+			}
+		}
+		if ( isset( $f['billable'] ) && in_array( $f['billable'], array( 0, 1 ), true ) ) {
+			$where[] = 'l.is_billable = %d';
+			$args[]  = $f['billable'];
+		}
+		return $this->rows(
+			'SELECT l.id, l.user_id, l.tarefa_id, l.description, l.started_at, l.ended_at, l.duration_seconds, l.is_billable,
+				t.code, t.title, t.cliente_id, t.pasta_id, c.name AS cliente_name, c.color_hex AS cliente_color, p.name AS pasta_name
+			 FROM ' . $this->t( 'time_logs' ) . ' l
+			 JOIN ' . $this->t( 'tarefas' ) . ' t ON t.id = l.tarefa_id
+			 JOIN ' . $this->t( 'clientes' ) . ' c ON c.id = t.cliente_id
+			 JOIN ' . $this->t( 'pastas' ) . ' p ON p.id = t.pasta_id
+			 WHERE ' . implode( ' AND ', $where ) . ' ORDER BY l.started_at ASC, l.id ASC LIMIT 5000',
+			$args
+		);
 	}
 
 	public function delete( int $id ): void {

@@ -97,6 +97,7 @@ class Router {
 					'workspace'=> PermissionManager::can( PermissionManager::CAP_MANAGE_WS ),
 					'rates'    => PermissionManager::can( PermissionManager::CAP_VIEW_RATES ),
 					'time'     => PermissionManager::can( PermissionManager::CAP_LOG_TIME ),
+					'export'   => PermissionManager::can( PermissionManager::CAP_EXPORT ),
 					'client'   => PermissionManager::is_client(),
 				),
 			),

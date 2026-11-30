@@ -3,6 +3,7 @@ import { api, setConfig } from './core/api.js';
 import { state, setBoot, on, emit } from './core/store.js';
 import { mountListView } from './modules/list-view.js';
 import { mountKanbanView } from './modules/kanban-view.js';
+import { mountTimesheet } from './modules/timesheet-view.js';
 import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
 import { mountHeaderTimer, syncTimer } from './modules/timer.js';
@@ -28,10 +29,10 @@ export function navigate(path, replace = false) {
 function route() {
   view?.destroy?.(); view = null; clear(main);
   const path = routePath();
-  const m = path.match(/^(pasta\/\d+|minhas-tarefas)(?:\/(kanban))?$/);
+  const m = path.match(/^(pasta\/\d+|minhas-tarefas)(?:\/(kanban|horas))?$/);
   const base = m ? m[1] : path;
-  const mode = m?.[2] === 'kanban' ? 'kanban' : 'lista';
-  const mount = (el, scope) => (mode === 'kanban' ? mountKanbanView(el, scope) : mountListView(el, scope));
+  const mode = m?.[2] || 'lista';
+  const mount = (el, scope) => (mode === 'kanban' ? mountKanbanView(el, scope) : mode === 'horas' ? mountTimesheet(el, scope) : mountListView(el, scope));
   highlightNav();
 
   if (base.startsWith('pasta/')) {
@@ -44,7 +45,11 @@ function route() {
     setCrumb('Início', 'Minhas Tarefas');
     main.append(pageHeader('Minhas Tarefas', `Olá, ${config.user.name.split(' ')[0]}! Tudo o que está atribuído a você.`, undefined, 'minhas-tarefas', mode, false));
     view = mount(main.appendChild(h('div')), { assignee: 'me' });
-  } else if (['calendario', 'tempo', 'relatorios', 'configuracoes', 'ajuda'].includes(path)) {
+  } else if (path === 'tempo') {
+    setCrumb('Início', 'Rastreamento de Tempo');
+    main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Rastreamento de Tempo'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Timesheet semanal, metas e horas faturáveis.')));
+    view = mountTimesheet(main.appendChild(h('div')), {});
+  } else if (['calendario', 'relatorios', 'configuracoes', 'ajuda'].includes(path)) {
     setCrumb('ChronoTask', path);
     main.append(h('div', { class: 'rounded-2xl bg-surface-container-lowest p-10 text-center text-on-surface-variant' }, icon('construction', '!text-4xl'), h('p', { class: 'mt-2' }, 'Este módulo será entregue nas próximas etapas.')));
   } else notFound();
@@ -54,7 +59,7 @@ function route() {
 }
 
 function highlightNav() {
-  const path = (routePath() || 'minhas-tarefas').replace(/\/kanban$/, '');
+  const path = (routePath() || 'minhas-tarefas').replace(/\/(kanban|horas)$/, '');
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('bg-primary/10', a.dataset.nav === path));
 }
 
@@ -67,13 +72,14 @@ function findPasta(id) {
 }
 
 const TABS = [['lista', 'Lista', 'list'], ['kanban', 'Kanban', 'view_kanban'], ['calendario', 'Calendário', 'calendar_month'], ['gantt', 'Linha do Tempo', 'timeline'], ['horas', 'Horas', 'schedule']];
-const READY = new Set(['lista', 'kanban']);
+const tabSuffix = (key) => (key === 'lista' ? '' : `/${key}`);
+const READY = new Set(['lista', 'kanban', 'horas']);
 
 function pageHeader(title, subtitle, pastaId, base, mode, folderTabs) {
   const tabs = folderTabs
     ? TABS.map(([key, label, ic]) => READY.has(key)
-      ? h('a', { href: `${config.basePath}${base}${key === 'kanban' ? '/kanban' : ''}`, class: `flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium ${mode === key ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant hover:text-on-surface'}`, 'aria-current': mode === key ? 'page' : null,
-        onclick: (e) => { e.preventDefault(); navigate(`${base}${key === 'kanban' ? '/kanban' : ''}`); } }, icon(ic, '!text-base'), label)
+      ? h('a', { href: `${config.basePath}${base}${tabSuffix(key)}`, class: `flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium ${mode === key ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant hover:text-on-surface'}`, 'aria-current': mode === key ? 'page' : null,
+        onclick: (e) => { e.preventDefault(); navigate(`${base}${tabSuffix(key)}`); } }, icon(ic, '!text-base'), label)
       : h('span', { class: 'flex cursor-not-allowed items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm text-on-surface-variant/50', title: 'Em breve', 'aria-disabled': 'true' }, icon(ic, '!text-base'), label, h('span', { class: 'text-[10px] uppercase' }, 'em breve')))
     : null;
   const toggle = !folderTabs && h('div', { class: 'flex rounded-lg bg-surface-container-high p-0.5 text-sm', role: 'group', 'aria-label': 'Modo de exibição' },
@@ -154,7 +160,7 @@ function buildShell() {
   breadcrumb = h('div', { class: 'truncate text-sm' });
   main = h('main', { class: 'mx-auto w-full max-w-7xl flex-1 p-6', id: 'ct-main' });
 
-  sidebar = h('aside', { class: 'fixed inset-y-0 left-0 z-30 flex w-64 -translate-x-full flex-col border-r border-outline-variant/50 bg-surface-container-low transition-transform lg:translate-x-0' },
+  sidebar = h('aside', { class: 'fixed inset-y-0 left-0 z-30 flex w-64 -translate-x-full flex-col border-r print:hidden border-outline-variant/50 bg-surface-container-low transition-transform lg:translate-x-0' },
     h('div', { class: 'flex items-center gap-2 px-4 py-4' }, h('div', { class: 'flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-on-primary' }, icon('timer')),
       h('div', { class: 'min-w-0' }, h('div', { class: 'font-headline font-extrabold leading-tight' }, 'ChronoTask'), h('div', { class: 'truncate text-xs text-on-surface-variant' }, state.boot.workspace.name))),
     h('nav', { class: 'space-y-0.5 px-3', 'aria-label': 'Principal' },
@@ -167,7 +173,7 @@ function buildShell() {
       config.wpAdmin && h('a', { href: config.wpAdmin, class: 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium hover:bg-surface-container-high' }, icon('arrow_back'), 'Voltar ao WP'),
       h('a', { href: config.logoutUrl, class: 'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium hover:bg-surface-container-high' }, icon('logout'), 'Sair')));
 
-  const header = h('header', { class: 'sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-outline-variant/50 bg-surface/90 px-4 backdrop-blur' },
+  const header = h('header', { class: 'sticky top-0 z-20 flex h-16 print:hidden items-center gap-3 border-b border-outline-variant/50 bg-surface/90 px-4 backdrop-blur' },
     h('button', { class: 'ct-btn-ghost lg:hidden', 'aria-label': 'Abrir menu', onclick: () => sidebar.classList.toggle('-translate-x-full') }, icon('menu')),
     breadcrumb,
     h('button', { class: 'ml-2 hidden items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm text-on-surface-variant sm:flex', onclick: openPalette },
@@ -178,7 +184,7 @@ function buildShell() {
       h('button', { class: 'ct-btn-ghost', 'aria-label': 'Alternar tema', onclick: toggleTheme }, icon('contrast')),
       h('img', { src: config.user.avatar, alt: config.user.name, title: config.user.name, class: 'h-8 w-8 rounded-full' })));
 
-  root.append(sidebar, h('div', { class: 'flex min-h-full flex-col lg:pl-64' }, header, main));
+  root.append(sidebar, h('div', { class: 'flex min-h-full flex-col lg:pl-64 print:pl-0' }, header, main));
 }
 
 /* ----------------------- Busca global (Ctrl/⌘ + K) ----------------------- */

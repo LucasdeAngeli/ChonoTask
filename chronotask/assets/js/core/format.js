@@ -19,9 +19,11 @@ export const dateOnly = (s) => (s ? s.slice(0, 10) : '');
 const toDate = (s) => { const [y, m, d] = dateOnly(s).split('-').map(Number); return new Date(y, m - 1, d); };
 const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
 
+/** "2026-11-30" => "30 nov" */
 export function formatDate(s) {
   if (!s) return '';
-  return toDate(s).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
+  const d = toDate(s);
+  return `${String(d.getDate()).padStart(2, '0')} ${d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')}`;
 }
 
 /** { text, tone } para o prazo: Vence Hoje / Atrasada X dias / Em X dias. */

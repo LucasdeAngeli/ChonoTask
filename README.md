@@ -11,6 +11,7 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 - [x] **Kanban** (drag & drop otimista, `POST tarefas/reorder`, Alt+←/→ no teclado) e abas da pasta (Lista | Kanban)
 - [x] Fontes e ícones **self-hosted** (sem Google Fonts) + CSP restritiva em `/chronotask/`
 - [x] **TimeLogs**: cronômetro global (pill no header, título da aba, sync entre abas), Play na Lista, Gravar no Kanban, widget no drawer (sessões + registro manual); 1 sessão ativa por usuário, teto de 12 h por sessão, cron fecha sessões esquecidas
+- [x] **Timesheet** (`/tempo` e aba *Horas* da pasta): navegador semanal (W49), filtros cliente/colaborador/tipo, KPIs vs meta, gráfico de barras vs meta diária, **grade editável** (aceita `1:30`, `1,5`, `2h30`, `45m`), adicionar horas, exportar **CSV** (anti-injeção de fórmula) e **PDF** (impressão)
 - [ ] Próximas etapas: Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
@@ -21,7 +22,7 @@ Em **Nginx** o `.htaccess` não vale: bloqueie o fallback com `location ~ /chron
 
 ## API REST (`/wp-json/chronotask/v1`)
 `GET bootstrap` · `POST clientes|pastas` · `GET|POST tarefas` · `GET|PATCH|DELETE tarefas/{id}` · `POST tarefas/bulk` ·
-`POST tarefas/reorder` · `GET time/active` · `POST time/start|stop|manual` · `DELETE time/{id}` ·
+`POST tarefas/reorder` · `GET time/active|timesheet|export` · `POST time/start|stop|manual|cell` · `DELETE time/{id}` ·
 `POST tarefas/{id}/subtarefas|comentarios|dependencias` · `PATCH|DELETE subtarefas/{id}` · `POST me/theme`.
 Autenticação por cookie + `X-WP-Nonce`; permissões por capability (`ct_access`, `ct_manage_tasks`, `ct_manage_workspace`).
 Perfil **Cliente** só vê tarefas `is_client_visible=1` dos clientes listados no user meta `chronotask_client_ids`.
@@ -44,5 +45,6 @@ cd chronotask && npm install && npm run build:css   # só necessário se alterar
 php tests/vault-test.php default /caminho/temporario
 php -d open_basedir=/caminho/temporario/site/public_html:$PWD tests/vault-test.php default /caminho/temporario
 php tests/authguard-test.php
+php tests/timesheet-test.php
 NODE_PATH=$(npm root -g) node tests/ui-smoke.mjs /tmp   # requer playwright
 ```

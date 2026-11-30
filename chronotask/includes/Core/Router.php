@@ -57,6 +57,11 @@ class Router {
 			Avatar::serve( (int) $m[1] );
 		}
 
+		// Download de anexos: GET autenticado, só equipe (ver AttachmentsController::serve_download).
+		if ( preg_match( '#^download/(\d+)$#', (string) get_query_var( self::QUERY_VAR, '' ), $m ) && is_user_logged_in() ) {
+			\ChronoTask\Api\AttachmentsController::serve_download( (int) $m[1], ! empty( $_GET['inline'] ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		}
+
 		if ( ! is_user_logged_in() ) {
 			// Login via wp-login.php (protegido pelo AuthGuard); volta para a SPA depois.
 			wp_safe_redirect( wp_login_url( self::url() ) );
@@ -86,6 +91,7 @@ class Router {
 		$user = wp_get_current_user();
 		return array(
 			'version'   => CHRONOTASK_VERSION,
+			'maxUploadMb' => (int) round( \ChronoTask\Security\SecureStorage::max_bytes() / 1048576 ),
 			'baseUrl'   => self::url(),
 			'restUrl'   => esc_url_raw( rest_url( 'chronotask/v1/' ) ),
 			'nonce'     => wp_create_nonce( 'wp_rest' ),

@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { state, emit, on } from '../core/store.js';
 import { reportRescheduled } from '../core/notify.js';
 import { isRunning, toggleTimer, canTrack, timer, elapsedSeconds, clock } from './timer.js';
-import { STATUS, STATUS_ORDER, PRIORITY, dateOnly, dueStatus, formatSeconds, formatMinutes, formatDateTime } from '../core/format.js';
+import { STATUS, STATUS_ORDER, PRIORITY, dateOnly, dueStatus, formatSeconds, formatMinutes, formatDateTime, formatBytes } from '../core/format.js';
 
 let current = null; // { destroy }
 
@@ -106,6 +106,7 @@ export async function openTaskDrawer(id) {
       section('Dependências', dependencies(ro)),
       section('Descrição', richText('description', task.description, 'Descreva a tarefa…', ro)),
       section(`Checklist (${task.subtasks.filter((s) => s.done).length}/${task.subtasks.length})`, checklist(ro)),
+      !isClient && section('Arquivos e links', attachments(ro)),
       section('Diretrizes', richText('guidelines', task.guidelines, 'Diretrizes e links de referência…', ro)),
       !isClient && section('Histórico e comentários', activity(ro)),
     );
@@ -218,12 +219,74 @@ export async function openTaskDrawer(id) {
     return h('div', {}, input, results);
   }
 
+  /* ---------------- Arquivos e links ---------------- */
+  const up = { busy: false, msg: '' };
+  const PREVIEW = /^(image\/(png|jpeg|gif|webp)|application\/pdf|video\/mp4|text\/plain)$/;
+  const safeHref = (u) => { try { const x = new URL(u); return ['http:', 'https:'].includes(x.protocol) ? x.href : '#'; } catch { return '#'; } };
+
+  async function sendFiles(files) {
+    const max = state.config.maxUploadMb * 1024 * 1024;
+    const list = [...files];
+    up.busy = true;
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      up.msg = `Enviando ${i + 1}/${list.length}: ${f.name}`; render();
+      if (f.size > max) { toast(`"${f.name}" excede o limite de ${state.config.maxUploadMb} MB.`, 'error'); continue; }
+      try { const fd = new FormData(); fd.append('file', f); task.attachments = (await api.upload(`tarefas/${id}/anexos`, fd)).attachments; }
+      catch (e) { toast(`${f.name}: ${e.message}`, 'error'); }
+    }
+    up.busy = false; up.msg = ''; emit('task', { type: 'updated' }); render();
+  }
+
+  function attachments(ro) {
+    const list = task.attachments || [];
+    const files = list.filter((a) => a.type === 'file'), links = list.filter((a) => a.type === 'link');
+    const input = h('input', { type: 'file', multiple: true, class: 'hidden', 'aria-label': 'Selecionar arquivos', onchange: (e) => { if (e.target.files.length) sendFiles(e.target.files); e.target.value = ''; } });
+    const zone = h('div', { class: 'flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed border-outline-variant p-5 text-center text-sm text-on-surface-variant transition hover:border-primary hover:bg-primary/5', role: 'button', tabindex: '0', 'aria-label': 'Adicionar arquivos',
+      onclick: () => input.click(), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), input.click()),
+      ondragover: (e) => { e.preventDefault(); zone.classList.add('border-primary', 'bg-primary/5'); }, ondragleave: () => zone.classList.remove('border-primary', 'bg-primary/5'),
+      ondrop: (e) => { e.preventDefault(); zone.classList.remove('border-primary', 'bg-primary/5'); if (e.dataTransfer.files.length) sendFiles(e.dataTransfer.files); } },
+      icon('upload_file', '!text-3xl'), up.busy ? h('span', { class: 'font-medium text-primary' }, up.msg) : h('span', {}, 'Arraste arquivos aqui ou clique para enviar'),
+      h('span', { class: 'text-xs' }, `PNG, JPG, PDF, FIG, MP4, documentos… até ${state.config.maxUploadMb} MB. Guardados com segurança fora do site.`));
+
+    const url = h('input', { class: 'ct-input', type: 'url', placeholder: 'https://… (Drive, Figma, Notion)', maxlength: 2000, 'aria-label': 'URL do link' });
+    const title = h('input', { class: 'ct-input', placeholder: 'Título (opcional)', maxlength: 255, 'aria-label': 'Título do link' });
+    const addLink = h('button', { class: 'ct-btn-primary', onclick: async () => {
+      if (!url.value.trim()) return;
+      try { task.attachments = (await api.post(`tarefas/${id}/links`, { url: url.value.trim(), title: title.value })).attachments; emit('task', { type: 'updated' }); render(); }
+      catch (e) { toast(e.message, 'error'); }
+    } }, icon('add_link', '!text-base'), 'Adicionar');
+
+    const remove = (a) => async () => {
+      if (!confirm(`Remover "${a.name}"?${a.type === 'file' ? ' O arquivo será apagado do servidor.' : ''}`)) return;
+      try { task.attachments = (await api.del(`anexos/${a.id}`)).attachments; emit('task', { type: 'updated' }); render(); } catch (e) { toast(e.message, 'error'); }
+    };
+    const canDelete = (a) => !ro && (a.user_id === state.config.user.id || state.config.user.caps.workspace);
+    const base = `${state.config.basePath}download/`;
+
+    return h('div', { class: 'space-y-3' }, !ro && [zone, input],
+      files.length > 0 && h('ul', { class: 'space-y-2' }, files.map((a) => h('li', { class: 'flex items-center gap-3 rounded-xl bg-surface-container-low p-2' },
+        a.mime && a.mime.startsWith('image/') && PREVIEW.test(a.mime) ? h('img', { src: `${base}${a.id}?inline=1`, alt: '', loading: 'lazy', class: 'h-10 w-10 shrink-0 rounded-lg object-cover' })
+          : h('span', { class: 'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-container-high text-on-surface-variant' }, icon(a.mime === 'application/pdf' ? 'picture_as_pdf' : (a.mime || '').startsWith('video/') ? 'movie' : 'description')),
+        h('div', { class: 'min-w-0 flex-1' }, h('div', { class: 'truncate text-sm font-medium', title: a.name }, a.name), h('div', { class: 'text-xs text-on-surface-variant' }, `${formatBytes(a.size)} · ${a.user} · ${formatDateTime(a.created_at)}`)),
+        PREVIEW.test(a.mime || '') && h('a', { class: 'ct-btn-ghost !p-1.5', href: `${base}${a.id}?inline=1`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Visualizar ${a.name}`, title: 'Visualizar' }, icon('visibility', '!text-base')),
+        h('a', { class: 'ct-btn-ghost !p-1.5', href: `${base}${a.id}`, download: a.name, 'aria-label': `Baixar ${a.name}`, title: 'Baixar' }, icon('download', '!text-base')),
+        canDelete(a) && h('button', { class: 'ct-btn-ghost !p-1.5 text-error', 'aria-label': `Remover ${a.name}`, onclick: remove(a) }, icon('delete', '!text-base'))))),
+      links.length > 0 && h('ul', { class: 'space-y-2' }, links.map((a) => h('li', { class: 'flex items-center gap-3 rounded-xl bg-surface-container-low p-2' },
+        h('span', { class: 'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary' }, icon('link')),
+        h('div', { class: 'min-w-0 flex-1' }, h('a', { class: 'block truncate text-sm font-medium text-primary hover:underline', href: safeHref(a.url), target: '_blank', rel: 'noopener noreferrer nofollow', title: a.url }, a.name), h('div', { class: 'truncate text-xs text-on-surface-variant' }, `${(() => { try { return new URL(a.url).host; } catch { return ''; } })()} · ${a.user}`)),
+        h('a', { class: 'ct-btn-ghost !p-1.5', href: safeHref(a.url), target: '_blank', rel: 'noopener noreferrer nofollow', 'aria-label': `Abrir ${a.name}` }, icon('open_in_new', '!text-base')),
+        canDelete(a) && h('button', { class: 'ct-btn-ghost !p-1.5 text-error', 'aria-label': `Remover ${a.name}`, onclick: remove(a) }, icon('delete', '!text-base'))))),
+      !ro && h('div', { class: 'flex flex-wrap gap-2' }, h('div', { class: 'min-w-[12rem] flex-1' }, url), h('div', { class: 'w-44' }, title), addLink),
+      ro && !list.length && h('p', { class: 'text-sm text-on-surface-variant' }, 'Nenhum anexo.'));
+  }
+
   function activity(ro) {
     const box = h('textarea', { class: 'ct-input', rows: 2, maxlength: 5000, placeholder: 'Escreva um comentário… use @login para mencionar', disabled: ro, 'aria-label': 'Novo comentário' });
     const feed = [
       ...task.comments.map((c) => ({ at: c.at, node: h('div', { class: 'flex gap-3' }, h('img', { src: c.avatar, alt: '', class: 'h-7 w-7 rounded-full' }),
         h('div', { class: 'min-w-0 flex-1 rounded-xl bg-surface-container-low p-3' }, h('div', { class: 'text-xs text-on-surface-variant' }, `${c.user} · ${formatDateTime(c.at)}`), h('p', { class: 'mt-1 whitespace-pre-wrap break-words text-sm' }, c.content))) })),
-      ...(task.timeline || []).map((e) => ({ at: e.at, node: h('div', { class: 'flex items-center gap-2 text-xs text-on-surface-variant' }, icon('history', '!text-sm'), `${e.user} · ${describe(e)} · ${formatDateTime(e.at)}`) })),
+      ...(task.timeline || []).filter((e) => e.action !== 'attachment_downloaded').map((e) => ({ at: e.at, node: h('div', { class: 'flex items-center gap-2 text-xs text-on-surface-variant' }, icon('history', '!text-sm'), `${e.user} · ${describe(e)} · ${formatDateTime(e.at)}`) })),
     ].sort((a, b) => (a.at < b.at ? 1 : -1));
     return h('div', { class: 'space-y-3' },
       !ro && h('div', { class: 'space-y-2' }, box, h('div', { class: 'flex justify-end' }, h('button', { class: 'ct-btn-primary', onclick: async () => {
@@ -232,7 +295,7 @@ export async function openTaskDrawer(id) {
       feed.map((f) => f.node));
   }
 
-  const ACTIONS = { task_created: 'criou a tarefa', comment_added: 'comentou', dependency_added: 'adicionou uma dependência', dependency_removed: 'removeu uma dependência' };
+  const ACTIONS = { task_created: 'criou a tarefa', comment_added: 'comentou', dependency_added: 'adicionou uma dependência', dependency_removed: 'removeu uma dependência', attachment_added: 'anexou um arquivo', link_added: 'adicionou um link', attachment_removed: 'removeu um anexo', time_started: 'iniciou o cronômetro', time_stopped: 'parou o cronômetro', time_manual: 'registrou horas', time_adjusted: 'ajustou horas', time_deleted: 'removeu uma sessão de tempo' };
   const FIELDS = { status: 'status', priority: 'prioridade', title: 'título', due_date: 'prazo', start_date: 'início', assignees: 'responsáveis', pasta_id: 'pasta', is_archived: 'arquivamento', estimated_minutes: 'estimativa', is_client_visible: 'visibilidade' };
   function describe(e) {
     if (e.action === 'task_updated' && e.payload) return `alterou ${Object.keys(e.payload).filter((k) => FIELDS[k]).map((k) => FIELDS[k]).join(', ') || 'a tarefa'}`;

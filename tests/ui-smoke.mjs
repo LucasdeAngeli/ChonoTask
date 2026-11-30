@@ -17,7 +17,7 @@ const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task'
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
 let ganttEdges = []; let ganttCritical = [];
-const reportQueries = [];
+const attachments = []; const attachCalls = []; let attachSeq = 0; const reportQueries = [];
 const dashQueries = []; const isoNow = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
 const settingsCalls = []; const members = [{ id: 1, name: 'Ana Souza', login: 'ana', avatar: team[0].avatar, role: 'admin', client_ids: [], is_self: true, locked: true, pending: false, rate: 150 }, { id: 7, name: 'Bruno Lima', login: 'bruno', avatar: team[0].avatar, role: 'none', client_ids: [], is_self: false, locked: false, pending: false, rate: 0 }, { id: 9, name: 'Carla Dias', login: 'carla', avatar: team[0].avatar, role: 'colaborador', client_ids: [], is_self: false, locked: false, pending: true, rate: 0 }];
 const createdTasks = []; const patches = []; const taskQueries = []; const faseCalls = []; const avatarUploads = []; let cascadeFor = null;
@@ -25,7 +25,7 @@ const reorders = []; const sheetQueries = []; const cellPosts = [];
 const tasks = [mk({ title: 'Roteiro do vídeo <img src=x onerror=window.__xss=1>', status: 'in_progress', priority: 'urgent', due_date: '2020-01-02 00:00:00', tags: ['BlackFriday'], subtask_total: 5, subtask_done: 3 }),
   mk({ title: 'Briefing da campanha', priority: 'high' }), mk({ title: 'Aprovação final', status: 'review', priority: 'low' }), mk({ title: 'Relatório entregue', status: 'done' })];
 const tree = [{ id: 5, name: 'Acqua Brasil', code: 'AQ', color: '#4648d4', pastas: [{ id: 10, name: 'Marketing Digital', status: 'Em Andamento', open_count: 3 }] }];
-const cfg = { version: 't', baseUrl: 'http://localhost:8099/chronotask/', restUrl: 'http://localhost:8099/wp-json/chronotask/v1/', nonce: 'n', wpAdmin: 'http://x/wp-admin/', logoutUrl: '#', theme: 'light',
+const cfg = { version: 't', maxUploadMb: 1, baseUrl: 'http://localhost:8099/chronotask/', restUrl: 'http://localhost:8099/wp-json/chronotask/v1/', nonce: 'n', wpAdmin: 'http://x/wp-admin/', logoutUrl: '#', theme: 'light',
   user: { id: 1, name: 'Ana Souza', avatar: team[0].avatar, caps: { viewAll: true, manage: true, workspace: true, rates: true, time: true, export: true, team: true, admin: true, client: false } } };
 const json = (res, d, s = 200) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
 
@@ -62,6 +62,11 @@ const server = http.createServer((req, res) => {
       if (p === 'settings/storage') return json(res, { status: { ok: false, path: '/var/www/html/wp-content/chronotask-vault-ab12', source: 'fallback', warnings: ['Usando diretório de fallback dentro de wp-content'], attempts: [{ source: 'default', path: '/var/www/chronotask-vault', ok: false, reason: 'bloqueado por open_basedir' }], checked_at: 1800000000 }, custom_path: '', constant_set: false, max_upload_mb: 50, purge_on_uninstall: false, purge_vault: false });
       if (p === 'time/cell') { cellPosts.push(b); return json(res, { ok: true }); }
       if (p === 'time/export') return json(res, { filename: 'chronotask-horas.csv', csv: '\ufeffData;Colaborador\r\n30/11/2026;Ana\r\n' });
+      if (/^tarefas\/\d+\/anexos$/.test(p) && req.method === 'POST') { const fname = (body.match(/filename="([^"]+)"/) || [])[1] || 'x'; attachCalls.push({ type: 'file', ct: req.headers['content-type'], name: fname });
+        const mime = fname.endsWith('.png') ? 'image/png' : fname.endsWith('.pdf') ? 'application/pdf' : 'application/zip'; attachments.push({ id: ++attachSeq, type: 'file', name: fname, mime, size: 2048, url: null, user_id: 1, user: 'Ana Souza', created_at: '2026-12-01 10:00:00' }); return json(res, { id: attachSeq, attachments: [...attachments].reverse() }, 201); }
+      if (/^tarefas\/\d+\/links$/.test(p)) { attachCalls.push({ type: 'link', ...b }); if (!/^https?:\/\//i.test(b.url || '')) return json(res, { code: 'ct_invalid_url', message: 'Informe um link http(s) válido, sem usuário/senha embutidos.' }, 422);
+        attachments.push({ id: ++attachSeq, type: 'link', name: b.title || 'figma.com', mime: null, size: 0, url: b.url, user_id: 1, user: 'Ana Souza', created_at: '2026-12-01 10:05:00' }); return json(res, { id: attachSeq, attachments: [...attachments].reverse() }, 201); }
+      if (/^anexos\/\d+$/.test(p) && req.method === 'DELETE') { const i = attachments.findIndex((a) => a.id === +p.split('/')[1]); if (i >= 0) attachments.splice(i, 1); attachCalls.push({ type: 'delete' }); return json(res, { attachments: [...attachments].reverse() }); }
       if (p === 'reports') { reportQueries.push(Object.fromEntries(u.searchParams)); const from = u.searchParams.get('from'), to = u.searchParams.get('to');
         return json(res, { period: { from, to, days: 30 }, summary: { completed: 12, seconds: 16200, billable_seconds: 12600, billable_pct: 78, on_time: 8, late: 2, on_time_pct: 80, avg_cycle_days: 3.2, overdue_open: 4, amount: 1250.5, effective_rate: 77.2 },
           series: [{ date: from, completed: 2, seconds: 7200, billable_seconds: 3600 }, { date: to, completed: 5, seconds: 3600, billable_seconds: 3600 }],
@@ -78,7 +83,7 @@ const server = http.createServer((req, res) => {
       if (p === 'tarefas/reorder') { reorders.push(b); b.ids.forEach((id, i) => { const t = tasks.find((x) => x.id === id); t.status = b.status; t.position = i + 1; }); return json(res, { ok: true }); }
       if (p === 'tarefas/bulk') { tasks.filter((t) => b.ids.includes(t.id)).forEach((t) => Object.assign(t, b.changes)); return json(res, { affected: b.ids.length }); }
       const m = p.match(/^tarefas\/(\d+)$/); const t = m && tasks.find((x) => x.id === +m[1]);
-      if (t && req.method === 'GET') return json(res, { ...t, time_logs: timeLogs, timeline: [{ id: 1, user: 'Ana Souza', action: 'task_created', payload: null, at: '2026-11-30 10:00:00' }] });
+      if (t && req.method === 'GET') return json(res, { ...t, attachments: [...attachments].reverse(), time_logs: timeLogs, timeline: [{ id: 1, user: 'Ana Souza', action: 'task_created', payload: null, at: '2026-11-30 10:00:00' }] });
       if (t && req.method === 'PATCH') { patches.push({ id: t.id, ...b }); Object.assign(t, b); const resched = cascadeFor === t.id ? [{ id: 9001, code: '#AQ-9001', title: 'Dep A', start: '2026-12-20', due: '2026-12-22', from_due: '2026-12-10' }, { id: 9002, code: '#AQ-9002', title: 'Dep B', start: '2026-12-23', due: '2026-12-24', from_due: '2026-12-12' }] : []; return json(res, { ...t, rescheduled: resched }); }
       return json(res, { code: 'nf', message: 'x' }, 404);
     });
@@ -99,7 +104,7 @@ const page = await browser.newPage({ viewport: { width: 1360, height: 860 } });
 const external = [];
 page.on('request', (r) => { if (!r.url().startsWith('http://localhost:8099') && !r.url().startsWith('data:')) external.push(r.url()); });
 page.on('pageerror', (e) => errors.push(e.message));
-page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && !m.text().includes('favicon') && !m.text().includes('403') && errors.push(m.text()));
+page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && !m.text().includes('favicon') && !m.text().includes('422') && !m.text().includes('403') && errors.push(m.text()));
 
 await page.goto('http://localhost:8099/chronotask/');
 // ---- Dashboard de Início ----
@@ -374,6 +379,39 @@ check('CSV começa com BOM e usa ";"', csvText.charCodeAt(0) === 0xFEFF && csvTe
 check("CSV neutraliza injeção de fórmula no nome do cliente (=HYPERLINK)", csvText.includes("\"'=HYPERLINK(\"\"http://x\"\")\"") || csvText.includes("'=HYPERLINK"));
 await page.screenshot({ path: `${out}/relatorios.png`, fullPage: true });
 await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+
+// ---- Anexos ----
+await page.goto('http://localhost:8099/chronotask/pasta/10?tarefa=1083');
+await page.waitForSelector('[role=dialog] >> text=Arquivos e links');
+const big = { name: 'enorme.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(1.5 * 1024 * 1024, 1) };
+await page.setInputFiles('input[aria-label="Selecionar arquivos"]', [big]); await page.waitForTimeout(400);
+check('arquivo acima do limite é recusado no cliente (sem POST)', attachCalls.length === 0 && await page.locator('#ct-toasts >> text=/excede o limite de 1 MB/').count() === 1);
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+await page.setInputFiles('input[aria-label="Selecionar arquivos"]', [
+  { name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') },
+  { name: 'briefing.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 teste') }]);
+await page.waitForSelector('[role=dialog] >> text=briefing.pdf'); await page.waitForTimeout(300);
+check('upload múltiplo envia multipart/form-data, um POST por arquivo', attachCalls.filter((c) => c.type === 'file').length === 2 && attachCalls.every((c) => c.type !== 'file' || c.ct.startsWith('multipart/form-data')));
+check('cartões mostram nome, tamanho e autor', await page.locator('[role=dialog] >> text=/2 KB · Ana Souza/').count() === 2);
+const dlHref = await page.locator('a[aria-label="Baixar briefing.pdf"]').getAttribute('href');
+check('download passa pela rota autenticada /chronotask/download/ID (nunca caminho de arquivo)', /\/chronotask\/download\/\d+$/.test(dlHref) && !dlHref.includes('uploads') && !dlHref.includes('vault'));
+const prev = page.locator('a[aria-label="Visualizar briefing.pdf"]');
+check('pré-visualização abre em nova aba com noopener', await prev.getAttribute('target') === '_blank' && (await prev.getAttribute('rel')).includes('noopener') && (await prev.getAttribute('href')).endsWith('?inline=1'));
+check('imagem ganha miniatura servida pela mesma rota autenticada', (await page.locator('[role=dialog] img[src*="/download/"]').first().getAttribute('src')).includes('?inline=1'));
+await page.fill('input[aria-label="URL do link"]', 'javascript:alert(1)'); await page.click('button:has-text("Adicionar")'); await page.waitForTimeout(300);
+check('link javascript: é recusado pelo servidor e não aparece', await page.locator('#ct-toasts >> text=/link http\\(s\\) válido/').count() === 1 && attachments.every((a) => a.type !== 'link'));
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+await page.fill('input[aria-label="URL do link"]', 'https://www.figma.com/file/abc'); await page.fill('input[aria-label="Título do link"]', '<img src=x onerror=window.__xss2=1>Design');
+await page.click('button:has-text("Adicionar")'); await page.waitForSelector('[role=dialog] a[href^="https://www.figma.com"]');
+const lnk = page.locator('[role=dialog] a[href^="https://www.figma.com"]').first();
+check('link externo abre em nova aba com noopener noreferrer', await lnk.getAttribute('target') === '_blank' && (await lnk.getAttribute('rel')).includes('noreferrer'));
+check('título do link com HTML é exibido como texto (sem XSS)', (await page.evaluate(() => window.__xss2)) === undefined && await page.locator('[role=dialog] >> text=/<img src=x/').count() >= 1);
+page.once('dialog', (d) => d.accept());
+await page.click('button[aria-label="Remover briefing.pdf"]'); await page.waitForTimeout(400);
+check('remover anexo envia DELETE e some da lista', attachCalls.some((c) => c.type === 'delete') && await page.locator('[role=dialog] >> text=briefing.pdf').count() === 0);
+await page.locator('[role=dialog] h3:has-text("Arquivos e links")').scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${out}/anexos.png` });
+await page.keyboard.press('Escape'); await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
 
 await page.goto('http://localhost:8099/chronotask/minhas-tarefas'); await page.waitForSelector('text=Roteiro do vídeo');
 await page.keyboard.press('Control+k');

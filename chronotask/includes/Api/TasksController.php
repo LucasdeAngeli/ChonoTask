@@ -91,9 +91,11 @@ class TasksController extends RestController {
 			$task['comments'] = array();
 			$task['timeline'] = array();
 			$task['time_logs'] = array();
+			$task['attachments'] = array(); // Cliente nunca vê nem baixa anexos
 		} else {
 			$task['timeline'] = $this->audit->timeline( (int) $req['id'] );
 			$task['time_logs'] = ( new \ChronoTask\Database\TimeLogRepository() )->for_task( (int) $req['id'] );
+			$task['attachments'] = ( new \ChronoTask\Database\AttachmentRepository() )->for_task( (int) $req['id'] );
 		}
 		return $this->ok( $task );
 	}

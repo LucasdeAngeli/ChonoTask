@@ -56,3 +56,9 @@ export function formatDateTime(s) {
   const d = new Date(s.replace(' ', 'T') + 'Z');
   return d.toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
+
+export function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1048576).toFixed(1).replace('.', ',')} MB`;
+}

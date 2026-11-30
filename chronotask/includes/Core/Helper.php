@@ -44,6 +44,22 @@ class Helper {
 		return number_format( max( 0, $rate ), 2, '.', '' );
 	}
 
+	/**
+	 * URL externa segura para link de anexo: só http/https, com host, sem credenciais embutidas
+	 * (anti-phishing "https://banco.com@evil.com"), sem espaços/controles e até 2000 caracteres.
+	 */
+	public static function safe_url( string $url ): ?string {
+		$url = trim( $url, ' ' ); // só espaços nas pontas; NUL/tab/quebras de linha são rejeitados abaixo
+		if ( '' === $url || strlen( $url ) > 2000 || preg_match( '/[\x00-\x20\x7F]/', $url ) ) {
+			return null;
+		}
+		$p = parse_url( $url );
+		if ( ! $p || ! isset( $p['scheme'], $p['host'] ) || ! in_array( strtolower( $p['scheme'] ), array( 'http', 'https' ), true ) || isset( $p['user'] ) || isset( $p['pass'] ) ) {
+			return null;
+		}
+		return $url;
+	}
+
 	public static function asset_url( string $relative ): string {
 		return CHRONOTASK_URL . 'assets/' . ltrim( $relative, '/' );
 	}

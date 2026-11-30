@@ -335,7 +335,8 @@ class TaskRepository extends BaseRepository {
 			$db->delete( $this->t( $table ), array( 'tarefa_id' => $id ), array( '%d' ) );
 		}
 		$db->query( $db->prepare( 'DELETE FROM ' . $this->t( 'dependencias' ) . ' WHERE blocker_task_id = %d OR blocked_task_id = %d', $id, $id ) ); // phpcs:ignore WordPress.DB
-		// Anexos/time_logs: preservados de propósito até existir fluxo de exclusão do vault e política de timesheet.
+		( new AttachmentRepository() )->purge_for_task( $id ); // arquivos do vault não ficam órfãos
+		// time_logs: preservados de propósito (histórico de horas/timesheet).
 		$db->delete( $this->t( 'tarefas' ), array( 'id' => $id ), array( '%d' ) );
 	}
 

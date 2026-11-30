@@ -153,6 +153,11 @@ class PermissionManager {
 		return $user_id ? user_can( $user_id, $cap ) : current_user_can( $cap );
 	}
 
+	/** Anexos: só a equipe baixa/vê. Perfil Cliente nunca (mesmo em tarefas visíveis a ele). */
+	public static function can_access_attachments( ?int $user_id = null ): bool {
+		return self::can( self::CAP_ACCESS, $user_id ) && ! self::is_client( $user_id );
+	}
+
 	/** Cliente nunca enxerga tarefas internas nem taxas. */
 	public static function is_client( ?int $user_id = null ): bool {
 		return self::can( self::CAP_CLIENT_PORTAL, $user_id ) && ! self::can( self::CAP_VIEW_ALL, $user_id );

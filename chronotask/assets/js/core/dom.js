@@ -36,7 +36,16 @@ export function toast(msg, kind = 'info') {
   const host = document.getElementById('ct-toasts') || document.body.appendChild(h('div', { id: 'ct-toasts', class: 'fixed bottom-4 right-4 z-[100] flex flex-col gap-2' }));
   const t = h('div', { class: `rounded-lg px-4 py-2 text-sm shadow-lg ${kind === 'error' ? 'bg-error text-on-primary' : 'bg-on-surface text-surface'}`, role: 'status' }, msg);
   host.append(t);
-  setTimeout(() => t.remove(), 4000);
+  setTimeout(() => leave(t), 4000);
+}
+
+/** Remove um elemento com animação de saída (classe .ct-leave); cai para remoção imediata se não houver animação. */
+export function leave(el) {
+  if (!el || !el.isConnected || el.classList.contains('ct-leave')) return;
+  el.classList.add('ct-leave');
+  if (el.contains(document.activeElement)) document.activeElement.blur(); // foco volta ao documento já (atalhos de tecla voltam a funcionar)
+  el.setAttribute('inert', '');
+  setTimeout(() => el.remove(), 180);
 }
 
 /** Modal simples com formulário. fields: [{name,label,type,options,required,value}] */
@@ -55,7 +64,7 @@ export function formModal({ title, fields, submitLabel = 'Salvar', onSubmit }) {
   const overlay = h('div', { class: 'fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4', onclick: (e) => e.target === overlay && close() },
     h('div', { class: 'w-full max-w-md rounded-2xl bg-surface-container-lowest p-6 shadow-xl', role: 'dialog', 'aria-modal': 'true' },
       h('h2', { class: 'mb-4 font-headline text-lg font-bold' }, title), form));
-  function close() { overlay.remove(); document.removeEventListener('keydown', onKey); }
+  function close() { leave(overlay); document.removeEventListener('keydown', onKey); }
   function onKey(e) { if (e.key === 'Escape') close(); }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

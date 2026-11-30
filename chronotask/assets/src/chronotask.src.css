@@ -59,13 +59,67 @@ body { font-family: Inter, system-ui, sans-serif; }
 .mono-timer { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-variant-numeric: tabular-nums; }
 
 @layer components {
-  .ct-input { @apply w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-2 focus:ring-primary/40; }
-  .ct-btn { @apply inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50; }
-  .ct-btn-primary { @apply ct-btn bg-primary text-on-primary hover:opacity-90; }
-  .ct-btn-ghost { @apply ct-btn text-on-surface-variant hover:bg-surface-container-high; }
+  .ct-input { @apply w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant/60 transition duration-base ease-out hover:border-primary/40 focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/30; }
+  .ct-btn { @apply inline-flex select-none items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition duration-base ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-1 focus-visible:ring-offset-surface enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50; }
+  .ct-btn-primary { @apply ct-btn bg-primary text-on-primary shadow-sm enabled:hover:-translate-y-px enabled:hover:shadow-md enabled:hover:brightness-110; }
+  .ct-btn-secondary { @apply ct-btn bg-surface-container-high text-on-surface enabled:hover:brightness-95; }
+  .ct-btn-ghost { @apply ct-btn text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface; }
+  .ct-btn-danger { @apply ct-btn bg-error-container text-error enabled:hover:brightness-95; }
+  .ct-btn.is-loading { @apply pointer-events-none relative opacity-70; }
+  .ct-btn.is-loading::after { content: ''; @apply ml-1 h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent; }
   .ct-chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium; }
   .ct-rich:empty:before { content: attr(data-placeholder); @apply text-on-surface-variant/60; }
   .ct-rich ul { @apply list-disc pl-5; }
   .ct-rich ol { @apply list-decimal pl-5; }
   .ct-rich a { @apply text-primary underline; }
+}
+
+/* ---------------------------------------------------------------------------
+   Movimento e micro-interações (tokens: ver tailwind.config.js)
+   --------------------------------------------------------------------------- */
+:root { --ct-ease: cubic-bezier(0.16, 1, 0.3, 1); }
+
+@layer base {
+  /* Todo botão/link/aba responde ao hover e ao foco por teclado, mesmo sem .ct-btn. */
+  button, a, summary, [role='button'], [role='tab'], select, input[type='checkbox'] {
+    transition: background-color .15s var(--ct-ease), color .15s var(--ct-ease), border-color .15s var(--ct-ease),
+      box-shadow .15s var(--ct-ease), opacity .15s var(--ct-ease), transform .15s var(--ct-ease);
+  }
+  button:enabled { cursor: pointer; }
+  button:enabled:active { transform: scale(0.96); }
+  :is(button, a, summary, [role='button'], [role='tab'], select, input, textarea, [tabindex]):focus-visible {
+    outline: 2px solid rgb(var(--ct-primary) / .7); outline-offset: 2px;
+  }
+  input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
+  ::selection { background: rgb(var(--ct-primary) / .25); }
+}
+
+@keyframes ct-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ct-pop-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes ct-slide-in { from { transform: translateX(32px); opacity: .6; } to { transform: none; opacity: 1; } }
+@keyframes ct-toast-in { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes ct-fade-out { to { opacity: 0; } }
+@keyframes ct-pop-out { to { opacity: 0; transform: translateY(6px) scale(.98); } }
+@keyframes ct-slide-out { to { transform: translateX(32px); opacity: 0; } }
+
+/* Camadas: fundo escurece, painel entra. Ao sair (.ct-leave) fazem o caminho inverso. */
+body > .fixed.inset-0 { animation: ct-fade-in .18s ease-out both; }
+body > .fixed.inset-0 > aside[role='dialog'] { animation: ct-slide-in .26s var(--ct-ease) both; }
+body > .fixed.inset-0 > [role='dialog']:not(aside) { animation: ct-pop-in .22s var(--ct-ease) both; }
+body > .fixed.inset-0.ct-leave { animation: ct-fade-out .16s ease-in both; pointer-events: none; }
+body > .fixed.inset-0.ct-leave > aside[role='dialog'] { animation: ct-slide-out .16s ease-in both; }
+body > .fixed.inset-0.ct-leave > [role='dialog']:not(aside) { animation: ct-pop-out .16s ease-in both; }
+
+#ct-toasts > [role='status'] { animation: ct-toast-in .26s var(--ct-ease) both; }
+#ct-toasts > [role='status'].ct-leave { animation: ct-fade-out .2s ease-in both; }
+
+/* Cartões arrastáveis (Kanban): elevam ao passar o mouse e ficam "no ar" enquanto arrastam. */
+[draggable='true'] { transition: box-shadow .18s var(--ct-ease), transform .18s var(--ct-ease), opacity .18s; }
+[draggable='true']:hover { box-shadow: 0 6px 16px -6px rgb(var(--ct-on-surface) / .25); transform: translateY(-1px); }
+[draggable='true']:active { cursor: grabbing; }
+
+/* Quem prefere menos movimento não recebe animações (acessibilidade). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  button:enabled:active, .ct-btn:enabled:active { transform: none; }
 }

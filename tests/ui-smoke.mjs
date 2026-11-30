@@ -169,7 +169,7 @@ await page.fill('input[aria-label="Título"]', 'Briefing atualizado');
 await page.waitForSelector('text=Salvo');
 check('auto-save do título (PATCH)', tasks.find((t) => t.title === 'Briefing atualizado') !== undefined);
 await page.screenshot({ path: `${out}/drawer.png` });
-await page.keyboard.press('Escape');
+await page.keyboard.press('Escape'); await page.waitForSelector('[role=dialog][aria-label="Detalhes da tarefa"]', { state: 'detached' }); // sai com animação (~180ms)
 check('ESC fecha o drawer', await page.locator('[role=dialog][aria-label="Detalhes da tarefa"]').count() === 0);
 
 await page.locator('input[aria-label="Selecionar #AQ-1082"]').check();

@@ -1,4 +1,4 @@
-import { h, icon, clear, debounce, toast, formModal } from '../core/dom.js';
+import { h, icon, clear, debounce, toast, formModal, leave } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { state, emit, on } from '../core/store.js';
 import { reportRescheduled } from '../core/notify.js';
@@ -26,7 +26,7 @@ export async function openTaskDrawer(id) {
   const cleanup = () => { clearInterval(live); offTimer(); document.removeEventListener('keydown', onKey); };
   function close() {
     saveNow.flush?.();
-    overlay.remove(); cleanup(); current = null; prevFocus?.focus?.();
+    leave(overlay); cleanup(); current = null; prevFocus?.focus?.();
   }
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);

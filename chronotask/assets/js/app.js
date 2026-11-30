@@ -275,7 +275,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
   const el = document.activeElement;
   if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
-  if (document.querySelector('[role=dialog][aria-modal=true]')) return;
+  if (document.querySelector(':not(.ct-leave) > [role=dialog][aria-modal=true]')) return;
   const caps = config.user.caps, k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (goPending) {
     goPending = false;

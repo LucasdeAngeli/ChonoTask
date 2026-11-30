@@ -20,6 +20,7 @@ SPA de tarefas, projetos, timesheet, calendário e Gantt em `/chronotask/`.
 - [x] **Gantt** (aba *Linha do Tempo*): lista + linha do tempo, **fases**, marcos, progresso, zoom dia/semana/mês, conectores SVG (FS e SS), **caminho crítico**, arrastar/redimensionar barras, duplo clique agenda tarefa sem datas
 - [x] **Reagendamento automático** (`Core/Scheduler`): ao mudar datas, as dependentes são empurradas mantendo a duração (nunca puxa para trás; concluídas e sem datas não se movem); a resposta traz `rescheduled` e fica no histórico (`via: cascade`)
 - [x] **Avatares locais** (sem Gravatar): iniciais coloridas (SVG) ou foto enviada, reprocessada para 256×256 JPEG e guardada no vault, servida por `/chronotask/avatar/{id}` (autenticada)
+- [x] **Relatórios** (`/relatorios`, Gestor/Administrador): período (7/30/90 dias, mês, datas livres) e cliente; KPIs (concluídas, horas, **entregas no prazo**, ciclo médio, atrasadas, valor faturável), gráficos diários, tabelas por cliente (pontualidade, aproveitamento, R$/hora) e por colaborador, **consumo do orçamento de horas** por pasta; CSV seguro e PDF. Valores em R$ só com `ct_view_rates`. Sem custo/hora cadastrado, "rentabilidade" = faturamento e aproveitamento (não há margem)
 - [ ] Próximas etapas: Anexos (UI + `AttachmentsController`), Dashboard, Timesheet, Calendário, Gantt, Configurações
 
 ## Vault de anexos
@@ -29,7 +30,7 @@ Ordem de resolução: `CHRONOTASK_VAULT_PATH` (wp-config.php) → option `chrono
 Em **Nginx** o `.htaccess` não vale: bloqueie o fallback com `location ~ /chronotask-vault- { deny all; }`.
 
 ## API REST (`/wp-json/chronotask/v1`)
-`GET bootstrap` · `POST clientes|pastas` · `GET pastas/{id}/gantt` · `POST pastas/{id}/fases` · `PATCH|DELETE fases/{id}` · `POST|DELETE me/avatar` · `GET dashboard` · `POST team/invite` · `POST team/{id}/resend` · `GET settings` · `PATCH settings/workspace|storage` · `PATCH clientes|pastas/{id}` · `POST|PATCH|DELETE tags` · `GET team` · `PATCH team/{id}` ·
+`GET bootstrap` · `POST clientes|pastas` · `GET reports` · `GET pastas/{id}/gantt` · `POST pastas/{id}/fases` · `PATCH|DELETE fases/{id}` · `POST|DELETE me/avatar` · `GET dashboard` · `POST team/invite` · `POST team/{id}/resend` · `GET settings` · `PATCH settings/workspace|storage` · `PATCH clientes|pastas/{id}` · `POST|PATCH|DELETE tags` · `GET team` · `PATCH team/{id}` ·
 `GET|POST tarefas` · `GET|PATCH|DELETE tarefas/{id}` · `POST tarefas/bulk` ·
 `POST tarefas/reorder` · `GET time/active|timesheet|export` · `POST time/start|stop|manual|cell` · `DELETE time/{id}` ·
 `POST tarefas/{id}/subtarefas|comentarios|dependencias` · `PATCH|DELETE subtarefas/{id}` · `POST me/theme`.
@@ -58,5 +59,7 @@ php tests/timesheet-test.php
 php tests/team-test.php
 php tests/scheduler-test.php
 php tests/avatar-test.php
+php tests/reports-test.php
+for f in chronotask/assets/js/app.js chronotask/assets/js/*/*.js; do node --experimental-default-type=module --check $f; done   # sintaxe dos módulos ES
 NODE_PATH=$(npm root -g) node tests/ui-smoke.mjs /tmp   # requer playwright
 ```

@@ -8,6 +8,7 @@ import { mountSettings } from './modules/settings-view.js';
 import { mountDashboard } from './modules/dashboard-view.js';
 import { mountCalendar } from './modules/calendar-view.js';
 import { mountGantt } from './modules/gantt-view.js';
+import { mountReports } from './modules/reports-view.js';
 import { openTaskDrawer } from './modules/task-drawer.js';
 import { PRIORITY } from './core/format.js';
 import { mountHeaderTimer, syncTimer } from './modules/timer.js';
@@ -70,7 +71,12 @@ function route() {
     setCrumb('Início', 'Calendário');
     main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Calendário'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Entregas e prazos de todos os clientes.')));
     view = mountCalendar(main.appendChild(h('div')), {});
-  } else if (['relatorios', 'ajuda'].includes(path)) {
+  } else if (path === 'relatorios') {
+    setCrumb('Início', 'Relatórios');
+    if (!config.user.caps.viewAll) { main.append(h('p', { class: 'p-6 text-on-surface-variant' }, 'Os relatórios são exclusivos de gestores e administradores.')); return; }
+    main.append(h('div', { class: 'mb-6' }, h('h1', { class: 'font-headline text-2xl font-extrabold' }, 'Relatórios'), h('p', { class: 'text-sm text-on-surface-variant' }, 'Produtividade, entregas no prazo e rentabilidade.')));
+    view = mountReports(main.appendChild(h('div')), {});
+  } else if (['ajuda'].includes(path)) {
     setCrumb('ChronoTask', path);
     main.append(h('div', { class: 'rounded-2xl bg-surface-container-lowest p-10 text-center text-on-surface-variant' }, icon('construction', '!text-4xl'), h('p', { class: 'mt-2' }, 'Este módulo será entregue nas próximas etapas.')));
   } else notFound();
@@ -185,7 +191,7 @@ function buildShell() {
     h('div', { class: 'flex items-center gap-2 px-4 py-4' }, h('div', { class: 'flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-on-primary' }, icon('timer')),
       h('div', { class: 'min-w-0' }, h('div', { class: 'font-headline font-extrabold leading-tight' }, 'ChronoTask'), h('div', { class: 'truncate text-xs text-on-surface-variant' }, state.boot.workspace.name))),
     h('nav', { class: 'space-y-0.5 px-3', 'aria-label': 'Principal' },
-      !config.user.caps.client && [navItem('', 'home', 'Início', 'inicio'), navItem('minhas-tarefas', 'task_alt', 'Minhas Tarefas'), navItem('tempo', 'schedule', 'Rastreamento de Tempo'), navItem('calendario', 'calendar_month', 'Calendário'), navItem('relatorios', 'bar_chart', 'Relatórios')]),
+      !config.user.caps.client && [navItem('', 'home', 'Início', 'inicio'), navItem('minhas-tarefas', 'task_alt', 'Minhas Tarefas'), navItem('tempo', 'schedule', 'Rastreamento de Tempo'), navItem('calendario', 'calendar_month', 'Calendário'), config.user.caps.viewAll && navItem('relatorios', 'bar_chart', 'Relatórios')]),
     h('div', { class: 'mt-4 flex items-center justify-between px-5 text-xs font-semibold uppercase tracking-wide text-on-surface-variant' }, 'Clientes',
       config.user.caps.workspace && h('button', { class: 'ct-btn-ghost !p-1', 'aria-label': 'Novo cliente', onclick: newCliente }, icon('add', '!text-base'))),
     h('div', { class: 'flex-1 overflow-y-auto px-3 py-2' }, sidebarTree),

@@ -17,6 +17,7 @@ const mk = (o) => ({ id: ++seq, code: `#AQ-${seq}`, title: '', item_type: 'task'
   progress: 0, is_client_visible: false, is_archived: false, pasta_id: 10, cliente_id: 5, pasta_name: 'Marketing Digital', cliente_name: 'Acqua Brasil', cliente_color: '#4648d4', assignees: [1], tags: [], subtask_done: 0, subtask_total: 0,
   comment_count: 0, attachment_count: 0, blocked_count: 0, description: '', guidelines: '', subtasks: [], comments: [], blocked_by: [], blocks: [], ...o });
 let ganttEdges = []; let ganttCritical = [];
+const reportQueries = [];
 const dashQueries = []; const isoNow = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
 const settingsCalls = []; const members = [{ id: 1, name: 'Ana Souza', login: 'ana', avatar: team[0].avatar, role: 'admin', client_ids: [], is_self: true, locked: true, pending: false, rate: 150 }, { id: 7, name: 'Bruno Lima', login: 'bruno', avatar: team[0].avatar, role: 'none', client_ids: [], is_self: false, locked: false, pending: false, rate: 0 }, { id: 9, name: 'Carla Dias', login: 'carla', avatar: team[0].avatar, role: 'colaborador', client_ids: [], is_self: false, locked: false, pending: true, rate: 0 }];
 const createdTasks = []; const patches = []; const taskQueries = []; const faseCalls = []; const avatarUploads = []; let cascadeFor = null;
@@ -61,6 +62,11 @@ const server = http.createServer((req, res) => {
       if (p === 'settings/storage') return json(res, { status: { ok: false, path: '/var/www/html/wp-content/chronotask-vault-ab12', source: 'fallback', warnings: ['Usando diretório de fallback dentro de wp-content'], attempts: [{ source: 'default', path: '/var/www/chronotask-vault', ok: false, reason: 'bloqueado por open_basedir' }], checked_at: 1800000000 }, custom_path: '', constant_set: false, max_upload_mb: 50, purge_on_uninstall: false, purge_vault: false });
       if (p === 'time/cell') { cellPosts.push(b); return json(res, { ok: true }); }
       if (p === 'time/export') return json(res, { filename: 'chronotask-horas.csv', csv: '\ufeffData;Colaborador\r\n30/11/2026;Ana\r\n' });
+      if (p === 'reports') { reportQueries.push(Object.fromEntries(u.searchParams)); const from = u.searchParams.get('from'), to = u.searchParams.get('to');
+        return json(res, { period: { from, to, days: 30 }, summary: { completed: 12, seconds: 16200, billable_seconds: 12600, billable_pct: 78, on_time: 8, late: 2, on_time_pct: 80, avg_cycle_days: 3.2, overdue_open: 4, amount: 1250.5, effective_rate: 77.2 },
+          series: [{ date: from, completed: 2, seconds: 7200, billable_seconds: 3600 }, { date: to, completed: 5, seconds: 3600, billable_seconds: 3600 }],
+          by_cliente: [{ id: 5, name: '=HYPERLINK("http://x")', color: '#4648d4', completed: 9, on_time: 6, late: 2, on_time_pct: 75, seconds: 10800, billable_seconds: 9000, billable_pct: 83, amount: 900, effective_rate: 83.33 }, { id: 6, name: 'Beta', color: '#006c49', completed: 3, on_time: 2, late: 0, on_time_pct: 100, seconds: 5400, billable_seconds: 3600, billable_pct: 67, amount: 350.5, effective_rate: 64.9 }],
+          by_user: [{ id: 1, name: 'Ana Souza', completed: 7, seconds: 9000, billable_seconds: 7200, billable_pct: 80, amount: 800 }], budgets: [{ pasta_id: 10, name: 'Marketing Digital', cliente: 'Acqua Brasil', budget_minutes: 600, logged_seconds: 39600, pct: 110 }] }); }
       if (p === 'me/avatar') { avatarUploads.push(req.headers['content-type']); return json(res, { avatar: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=' }); }
       if (p === 'pastas/10/fases' && req.method === 'POST') { faseCalls.push(b); return json(res, { id: 3, fases: [] }, 201); }
       if (p === 'pastas/10/gantt') { const items = tasks.filter((x) => x.pasta_id === 10 && x.gantt); return json(res, { pasta: { id: 10, name: 'Marketing Digital' }, fases: [{ id: 1, name: 'Planejamento', position: 1 }, { id: 2, name: 'Produção', position: 2 }], items, edges: ganttEdges, critical: ganttCritical }); }
@@ -347,6 +353,26 @@ await page.click('button:has-text("Enviar foto")'); await page.waitForTimeout(40
 check('upload de foto usa multipart/form-data', avatarUploads.length === 1 && avatarUploads[0].startsWith('multipart/form-data'));
 check('avatar do header é atualizado com a resposta', (await page.locator('button[aria-label="Alterar foto de perfil"] img').getAttribute('src')).startsWith('data:image/svg+xml'));
 await page.keyboard.press('Escape');
+await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
+
+// ---- Relatórios ----
+await page.click('a[data-nav="relatorios"]');
+await page.waitForSelector('text=Valor faturável');
+check('KPIs: 12 concluídas, 80% no prazo (8 no prazo · 2 atrasadas)', await page.locator('text=12').count() >= 1 && await page.locator('text=80%').count() >= 1 && await page.locator('text=8 no prazo · 2 atrasadas').count() === 1);
+check('KPI de valor faturável em R$ quando o servidor envia amount', await page.locator('text=/R\\$\\s*1\\.250,50/').count() >= 1);
+check('consulta inicial cobre os últimos 30 dias', !!reportQueries.at(-1).from && !!reportQueries.at(-1).to);
+check('tabela por cliente mostra valor e R$/hora', await page.locator('text=/R\\$\\s*900,00/').count() >= 1 && await page.locator('text=/R\\$\\s*83,33/').count() >= 1);
+check('orçamento acima de 100% é sinalizado (110%)', await page.locator('text=110%').count() === 1);
+await page.click('button:has-text("Últimos 7 dias")'); await page.waitForTimeout(300);
+const q7 = reportQueries.at(-1); const span7 = (new Date(q7.to) - new Date(q7.from)) / 86400000;
+check('preset 7 dias envia from/to com 6 dias de diferença', span7 === 6);
+await page.selectOption('select[aria-label="Cliente"]', '5'); await page.waitForTimeout(300);
+check('filtro de cliente envia cliente_id', reportQueries.at(-1).cliente_id === '5');
+const [rdl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("CSV")')]);
+const csvText = (await import('node:fs')).readFileSync(await rdl.path(), 'utf8');
+check('CSV começa com BOM e usa ";"', csvText.charCodeAt(0) === 0xFEFF && csvText.includes('Cliente;Concluídas'));
+check("CSV neutraliza injeção de fórmula no nome do cliente (=HYPERLINK)", csvText.includes("\"'=HYPERLINK(\"\"http://x\"\")\"") || csvText.includes("'=HYPERLINK"));
+await page.screenshot({ path: `${out}/relatorios.png`, fullPage: true });
 await page.evaluate(() => document.getElementById('ct-toasts')?.replaceChildren());
 
 await page.goto('http://localhost:8099/chronotask/minhas-tarefas'); await page.waitForSelector('text=Roteiro do vídeo');

@@ -1,0 +1,9 @@
+{
+  "name": "chronotask-assets",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -c tailwind.config.js -i assets/src/chronotask.src.css -o assets/css/chronotask.css --minify",
+    "watch:css": "tailwindcss -c tailwind.config.js -i assets/src/chronotask.src.css -o assets/css/chronotask.css --watch"
+  },
+  "devDependencies": { "tailwindcss": "^3.4.0" }
+}

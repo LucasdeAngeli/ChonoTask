@@ -9,14 +9,14 @@ defined( 'ABSPATH' ) || exit;
  */
 class Schema {
 
-    public const DB_VERSION = '1.0.0';
+    public const DB_VERSION = '1.1.0';
     public const OPTION     = 'chronotask_db_version';
 
     /** Nomes lógicos (sem prefixo) das tabelas, na ordem de criação. */
     public const TABLES = [
         'workspaces', 'clientes', 'pastas', 'fases', 'tarefas', 'tarefa_responsaveis',
         'subtarefas', 'dependencias', 'tags', 'tarefa_tags', 'time_logs', 'anexos',
-        'comentarios', 'logs', 'login_attempts',
+        'comentarios', 'logs', 'login_attempts', 'notificacoes',
     ];
 
     /** Nome completo da tabela, ex.: Schema::table('tarefas') => wp_ct_tarefas */
@@ -263,6 +263,26 @@ class Schema {
             PRIMARY KEY  (id),
             UNIQUE KEY identifier_ip (identifier_hash, ip_hash),
             KEY locked_until (locked_until)
+        ) $charset;";
+
+        // 16. Notificações (sino do header): menções, atribuições e prazos críticos
+        $sql[] = "CREATE TABLE {$p}notificacoes (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            workspace_id bigint(20) unsigned NOT NULL,
+            user_id bigint(20) unsigned NOT NULL,
+            type varchar(20) NOT NULL,
+            tarefa_id bigint(20) unsigned DEFAULT NULL,
+            actor_id bigint(20) unsigned DEFAULT NULL,
+            snippet varchar(255) DEFAULT NULL,
+            meta_json text DEFAULT NULL,
+            dedupe_key varchar(80) DEFAULT NULL,
+            read_at datetime DEFAULT NULL,
+            emailed_at datetime DEFAULT NULL,
+            created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY  (id),
+            UNIQUE KEY user_dedupe (user_id, dedupe_key),
+            KEY user_unread (user_id, read_at, id),
+            KEY tarefa_id (tarefa_id)
         ) $charset;";
 
         foreach ( $sql as $query ) {

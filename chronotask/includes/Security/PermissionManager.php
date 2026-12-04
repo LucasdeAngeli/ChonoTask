@@ -17,6 +17,11 @@ class PermissionManager {
 	public const CAP_LOG_TIME       = 'ct_log_time';        // cronômetro e apontamentos
 	public const CAP_VIEW_RATES     = 'ct_view_rates';      // taxas/valores faturáveis (LGPD)
 	public const CAP_EXPORT         = 'ct_export';          // CSV/PDF
+	public const CAP_MANAGE_MEMBERS = 'ct_manage_members';  // convidar/gerir Colaboradores e Clientes (Gestor)
+
+	/** Incrementar quando os papéis/capabilities mudarem: Plugin::maybe_upgrade() recria os papéis. */
+	public const ROLES_VERSION = '2';
+	public const OPT_ROLES_VERSION = 'chronotask_roles_version';
 	public const CAP_CLIENT_PORTAL  = 'ct_client_portal';   // perfil Cliente (só vê o que é público)
 
 	public const ROLE_MANAGER  = 'ct_gestor';
@@ -30,7 +35,7 @@ class PermissionManager {
 				'label' => 'ChronoTask — Gestor',
 				'caps'  => array(
 					self::CAP_ACCESS, self::CAP_VIEW_ALL, self::CAP_MANAGE_TASKS, self::CAP_MANAGE_WS,
-					self::CAP_LOG_TIME, self::CAP_VIEW_RATES, self::CAP_EXPORT,
+					self::CAP_LOG_TIME, self::CAP_VIEW_RATES, self::CAP_EXPORT, self::CAP_MANAGE_MEMBERS,
 				),
 			),
 			self::ROLE_MEMBER  => array(
@@ -47,7 +52,7 @@ class PermissionManager {
 	public static function admin_caps(): array {
 		return array(
 			self::CAP_ACCESS, self::CAP_VIEW_ALL, self::CAP_MANAGE_TASKS, self::CAP_MANAGE_WS,
-			self::CAP_MANAGE_TEAM, self::CAP_LOG_TIME, self::CAP_VIEW_RATES, self::CAP_EXPORT,
+			self::CAP_MANAGE_TEAM, self::CAP_MANAGE_MEMBERS, self::CAP_LOG_TIME, self::CAP_VIEW_RATES, self::CAP_EXPORT,
 		);
 	}
 
@@ -66,6 +71,7 @@ class PermissionManager {
 				$admin->add_cap( $cap );
 			}
 		}
+		update_option( self::OPT_ROLES_VERSION, self::ROLES_VERSION, false );
 	}
 
 	public static function remove_roles(): void {
@@ -80,8 +86,76 @@ class PermissionManager {
 		}
 	}
 
+	/** Papel ChronoTask atual do usuário: 'admin' | 'gestor' | 'colaborador' | 'cliente' | 'none'. */
+	public static function role_of( \WP_User $user ): string {
+		if ( user_can( $user, 'manage_options' ) ) {
+			return 'admin';
+		}
+		foreach ( array( 'gestor' => self::ROLE_MANAGER, 'colaborador' => self::ROLE_MEMBER, 'cliente' => self::ROLE_CLIENT ) as $key => $slug ) {
+			if ( in_array( $slug, (array) $user->roles, true ) ) {
+				return $key;
+			}
+		}
+		return 'none';
+	}
+
+	/**
+	 * Define o papel ChronoTask (gestor|colaborador|cliente|none) preservando os demais papéis do WP.
+	 * Administradores do WP e o próprio usuário logado não podem ser alterados (evita escalada e auto-bloqueio).
+	 *
+	 * @return true|\WP_Error
+	 */
+	/**
+	 * Quem pode atribuir o quê:
+	 *  - ct_manage_team (Administrador): qualquer papel do ChronoTask, em qualquer usuário não-admin;
+	 *  - ct_manage_members (Gestor): só colaborador/cliente/none, e apenas sobre usuários que hoje são none/colaborador/cliente
+	 *    (nunca promove a Gestor, nunca mexe em Gestores).
+	 */
+	public static function can_assign( int $actor_id, string $current_role, string $new_role ): bool {
+		if ( user_can( $actor_id, self::CAP_MANAGE_TEAM ) ) {
+			return true;
+		}
+		if ( ! user_can( $actor_id, self::CAP_MANAGE_MEMBERS ) ) {
+			return false;
+		}
+		$allowed = array( 'none', 'colaborador', 'cliente' );
+		return in_array( $current_role, $allowed, true ) && in_array( $new_role, $allowed, true );
+	}
+
+	public static function set_user_role( int $user_id, string $role, int $acting_user_id ) {
+		$map  = array( 'gestor' => self::ROLE_MANAGER, 'colaborador' => self::ROLE_MEMBER, 'cliente' => self::ROLE_CLIENT );
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			return new \WP_Error( 'ct_not_found', 'Usuário não encontrado.', array( 'status' => 404 ) );
+		}
+		if ( 'none' !== $role && ! isset( $map[ $role ] ) ) {
+			return new \WP_Error( 'ct_invalid_role', 'Papel inválido.', array( 'status' => 422 ) );
+		}
+		if ( user_can( $user, 'manage_options' ) ) {
+			return new \WP_Error( 'ct_admin_locked', 'Administradores do WordPress têm acesso total e não podem ser alterados aqui.', array( 'status' => 422 ) );
+		}
+		if ( ! self::can_assign( $acting_user_id, self::role_of( $user ), $role ) ) {
+			return new \WP_Error( 'ct_forbidden_role', 'Você não tem permissão para atribuir ou alterar esse papel.', array( 'status' => 403 ) );
+		}
+		if ( $user_id === $acting_user_id ) {
+			return new \WP_Error( 'ct_self_change', 'Você não pode alterar o seu próprio papel.', array( 'status' => 422 ) );
+		}
+		foreach ( $map as $slug ) {
+			$user->remove_role( $slug );
+		}
+		if ( 'none' !== $role ) {
+			$user->add_role( $map[ $role ] );
+		}
+		return true;
+	}
+
 	public static function can( string $cap, ?int $user_id = null ): bool {
 		return $user_id ? user_can( $user_id, $cap ) : current_user_can( $cap );
+	}
+
+	/** Anexos: só a equipe baixa/vê. Perfil Cliente nunca (mesmo em tarefas visíveis a ele). */
+	public static function can_access_attachments( ?int $user_id = null ): bool {
+		return self::can( self::CAP_ACCESS, $user_id ) && ! self::is_client( $user_id );
 	}
 
 	/** Cliente nunca enxerga tarefas internas nem taxas. */

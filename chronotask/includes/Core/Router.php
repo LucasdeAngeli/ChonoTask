@@ -52,12 +52,18 @@ class Router {
 
 		self::send_headers();
 
+		// Avatares enviados (arquivos do vault): rota GET autenticada, fora da SPA.
+		if ( preg_match( '#^avatar/(\d+)$#', (string) get_query_var( self::QUERY_VAR, '' ), $m ) && is_user_logged_in() ) {
+			Avatar::serve( (int) $m[1] );
+		}
+
+		// Download de anexos: GET autenticado, só equipe (ver AttachmentsController::serve_download).
+		if ( preg_match( '#^download/(\d+)$#', (string) get_query_var( self::QUERY_VAR, '' ), $m ) && is_user_logged_in() ) {
+			\ChronoTask\Api\AttachmentsController::serve_download( (int) $m[1], ! empty( $_GET['inline'] ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		}
+
 		if ( ! is_user_logged_in() ) {
-			$login = CHRONOTASK_DIR . 'templates/login-split.php';
-			if ( is_readable( $login ) ) {
-				return $login;
-			}
-			// Tela Split-Screen ainda não implementada: usa o login padrão do WP e volta para cá.
+			// Login via wp-login.php (protegido pelo AuthGuard); volta para a SPA depois.
 			wp_safe_redirect( wp_login_url( self::url() ) );
 			exit;
 		}
@@ -76,6 +82,8 @@ class Router {
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'X-Frame-Options: SAMEORIGIN' );
 		header( 'Referrer-Policy: same-origin' );
+		// Sem recursos de terceiros: fontes, ícones e avatares são locais (data: e mesmo domínio).
+		header( "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" );
 	}
 
 	/** Dados entregues ao JS (somente do usuário autenticado; nada de taxas/segredos). */
@@ -83,21 +91,27 @@ class Router {
 		$user = wp_get_current_user();
 		return array(
 			'version'   => CHRONOTASK_VERSION,
+			'supportText' => (string) get_option( 'chronotask_support_text', '' ),
+			'maxUploadMb' => (int) round( \ChronoTask\Security\SecureStorage::max_bytes() / 1048576 ),
 			'baseUrl'   => self::url(),
 			'restUrl'   => esc_url_raw( rest_url( 'chronotask/v1/' ) ),
 			'nonce'     => wp_create_nonce( 'wp_rest' ),
 			'wpAdmin'   => current_user_can( 'manage_options' ) ? admin_url() : '',
 			'logoutUrl' => wp_logout_url( self::url() ),
-			'theme'     => get_user_meta( $user->ID, 'chronotask_theme', true ) ?: 'light',
+			'theme'     => get_user_meta( $user->ID, 'chronotask_theme', true ) ?: '', // vazio = ainda não escolheu: segue o tema do sistema
 			'user'      => array(
 				'id'     => (int) $user->ID,
 				'name'   => $user->display_name,
-				'avatar' => get_avatar_url( $user->ID, array( 'size' => 64 ) ),
+				'avatar' => Avatar::url( (int) $user->ID ),
 				'caps'   => array(
 					'viewAll'  => PermissionManager::can( PermissionManager::CAP_VIEW_ALL ),
 					'manage'   => PermissionManager::can( PermissionManager::CAP_MANAGE_TASKS ),
 					'workspace'=> PermissionManager::can( PermissionManager::CAP_MANAGE_WS ),
 					'rates'    => PermissionManager::can( PermissionManager::CAP_VIEW_RATES ),
+					'time'     => PermissionManager::can( PermissionManager::CAP_LOG_TIME ),
+					'export'   => PermissionManager::can( PermissionManager::CAP_EXPORT ),
+					'team'     => PermissionManager::can( PermissionManager::CAP_MANAGE_TEAM ) || PermissionManager::can( PermissionManager::CAP_MANAGE_MEMBERS ),
+					'admin'    => current_user_can( 'manage_options' ),
 					'client'   => PermissionManager::is_client(),
 				),
 			),

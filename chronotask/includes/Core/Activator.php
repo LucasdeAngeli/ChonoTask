@@ -37,11 +37,33 @@ class Activator {
 		SecureStorage::bootstrap();
 		self::seed_default_workspace();
 
+		self::schedule_events();
+
 		( new Router() )->add_rewrite_rules();
 		flush_rewrite_rules( false );
 	}
 
+	/** Agenda os crons (idempotente): limpeza diária, varredura horária de prazos e resumo diário às 07:00 locais. */
+	public static function schedule_events(): void {
+		if ( ! wp_next_scheduled( 'chronotask_daily_cleanup' ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'chronotask_daily_cleanup' );
+		}
+		if ( ! wp_next_scheduled( Notifier::HOOK_SCAN ) ) {
+			wp_schedule_event( time() + 5 * MINUTE_IN_SECONDS, 'hourly', Notifier::HOOK_SCAN );
+		}
+		if ( ! wp_next_scheduled( Notifier::HOOK_DIGEST ) ) {
+			$at = new \DateTimeImmutable( 'today 07:00', wp_timezone() );
+			if ( $at->getTimestamp() <= time() ) {
+				$at = $at->modify( '+1 day' );
+			}
+			wp_schedule_event( $at->getTimestamp(), 'daily', Notifier::HOOK_DIGEST );
+		}
+	}
+
 	public static function deactivate(): void {
+		foreach ( array( 'chronotask_daily_cleanup', Notifier::HOOK_SCAN, Notifier::HOOK_DIGEST ) as $hook ) {
+			wp_clear_scheduled_hook( $hook );
+		}
 		flush_rewrite_rules( false );
 		// Tabelas, papéis e arquivos permanecem; remoção só via uninstall.php com flag.
 	}
